@@ -1,0 +1,8 @@
+# Wi-Fi credentials
+firmware/PowerZoneControl/secrets.h
+
+# Build output / editor files
+build/
+.vscode/
+.DS_Store
+*.bin
