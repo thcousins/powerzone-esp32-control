@@ -10,99 +10,120 @@
 <link rel="manifest" href="manifest.json">
 <title>Zone Control</title>
 <style>
-:root{--bg:#111315;--card:#1b1e21;--card2:#23272b;--line:#2c3137;--text:#e9ecef;--muted:#8a939b;--accent:#4fb3ff;--accent2:#2b7fc0;--danger:#ff5a5a;--ok:#3ccf7a;--warn:#f0b43c;--th:28px}
+:root{--bg:#111315;--card:#1b1e21;--card2:#23272b;--line:#2c3137;--text:#e9ecef;--muted:#8a939b;--faint:#4d555d;--accent:#4fb3ff;--accent2:#2b7fc0;--master:#f0a03c;--danger:#ff5a5a;--ok:#3ccf7a;--warn:#f0b43c;--th:30px}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 button,select,input{font:inherit;color:inherit}
-#app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"head" "inputs" "main" "master";height:100vh;height:100dvh;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
-header{grid-area:head}#inputs{grid-area:inputs}main,.page{grid-area:main}footer.master{grid-area:master}
+#app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"head" "main" "inputs";height:100vh;height:100dvh;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+header{grid-area:head}main,.page{grid-area:main}#inputs{grid-area:inputs}
 
 /* header */
-header{flex:none;display:flex;align-items:center;gap:12px;padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
+header{display:flex;align-items:center;gap:10px;padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
 header h1{font-size:20px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pill{font-size:13px;padding:5px 10px;border-radius:999px;background:var(--card);color:var(--muted);display:flex;align-items:center;gap:6px;max-width:50vw;min-width:0}
+.pill{font-size:13px;padding:5px 10px;border-radius:999px;background:var(--card);color:var(--muted);display:flex;align-items:center;gap:6px;max-width:46vw;min-width:0}
 .pill span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--warn);flex:none}
 .pill.ok .dot{background:var(--ok)}.pill.bad .dot{background:var(--danger)}
-.icon-btn{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:10px;background:var(--card);color:var(--text);text-decoration:none;font-size:22px;border:1px solid var(--line)}
+.icon-btn{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:10px;background:var(--card);color:var(--text);text-decoration:none;font-size:22px;border:1px solid var(--line);cursor:pointer;padding:0}
+.icon-btn svg{width:22px;height:22px}
+#power{color:var(--muted)}
+#power.on{color:var(--ok)}
+#power.standby{color:var(--warn);border-color:#5a4a20}
+
+/* hold-to-activate buttons: a fill sweeps across while held */
+.hold{position:relative;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.hold::before{content:"";position:absolute;inset:0;background:rgba(255,255,255,.22);transform:scaleX(0);transform-origin:left;pointer-events:none}
+.hold.pressing::before{transform:scaleX(1);transition:transform .5s linear}
+.hold.done{animation:flash .3s}
+@keyframes flash{50%{filter:brightness(1.6)}}
 
 /* level meters: -48 dB .. +3 dB; green below -12, yellow to 0, red above */
-.meter{position:relative;overflow:hidden;border-radius:3px;--lv:0%;background:linear-gradient(var(--dir,to top),#2ecc71 0 70.6%,#f0c43c 70.6% 94.1%,#ff4d4d 94.1%)}
+.meter{position:relative;overflow:hidden;border-radius:4px;--lv:0%;background:linear-gradient(var(--dir,to top),#2ecc71 0 70.6%,#f0c43c 70.6% 94.1%,#ff4d4d 94.1%)}
 .meter::after{content:"";position:absolute;inset:0;background:#2a2f35}
-.meter.v{width:8px}
 .meter.v::after{bottom:var(--lv)}
 .meter.h{--dir:to right;height:6px;width:100%}
-.mrow .meter{flex:1}
 .meter.h::after{left:var(--lv)}
 .meter.big{height:14px}
+.mrow .meter{flex:1}
 .clip{flex:none;width:9px;height:9px;border-radius:50%;background:#3a4047}
 .clip.on{background:var(--danger);box-shadow:0 0 6px var(--danger)}
 
-/* input strip */
-.inputs{flex:none;display:flex;flex-wrap:wrap;gap:8px;padding:10px 16px 0}
-.chip{display:flex;align-items:center;gap:8px;flex:1 1 150px;max-width:260px;min-width:0;height:44px;padding:6px 10px;border-radius:10px;background:var(--card);border:1px solid var(--line);color:var(--text);text-decoration:none}
-.chip:active{background:var(--card2)}
-.cname{flex:0 1 auto;max-width:96px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cm{flex:1;display:flex;flex-direction:column;gap:3px;min-width:30px}
-.cog{flex:none;color:var(--muted);font-size:16px}
-
 /* zones */
-main{flex:1;min-height:0;overflow:auto;padding:12px 16px}
-#zones{display:grid;grid-template-columns:repeat(var(--n,1),minmax(84px,180px));grid-template-rows:minmax(370px,1fr);justify-content:center;gap:10px;height:100%}
+main{overflow:auto;padding:12px 16px;scroll-padding-left:16px}
+#zones{display:grid;grid-template-columns:repeat(var(--n,1),minmax(84px,170px));grid-template-rows:minmax(300px,1fr);justify-content:center;gap:10px;height:100%}
 #zones.offline{opacity:.4;pointer-events:none}
-.empty{color:var(--muted);text-align:center;padding:40px 0;grid-column:1/-1;align-self:start}
+.empty{color:var(--muted);text-align:center;padding:40px 16px;grid-column:1/-1;align-self:start;max-width:420px;margin:0 auto}
 .zone{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 8px;display:flex;flex-direction:column;gap:6px;min-width:0;min-height:0}
 .zone h2{font-size:16px;margin:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .db{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px;text-align:center;height:18px}
-.step{align-self:center;width:100%;max-width:72px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card2);font-size:22px;line-height:1;cursor:pointer;flex:none}
-.step:active{background:var(--line)}
-.fwrap{flex:1;min-height:50px;display:flex;justify-content:center;gap:10px;margin:calc(var(--th)/2) 0}
-.fader{position:relative;width:56px;touch-action:none;cursor:pointer}
-.fader::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:8px;margin-left:-4px;border-radius:4px;background:#2f353b}
-.fill{position:absolute;left:50%;bottom:0;width:8px;margin-left:-4px;border-radius:4px;background:var(--accent)}
-.thumb{position:absolute;left:2px;right:2px;height:var(--th);border-radius:8px;background:#e9ecef;box-shadow:0 2px 6px #0009;color:#1b1e21;display:grid;place-items:center}
-.thumb::after{content:"";position:absolute;left:10px;right:10px;top:calc(50% - 1px);height:2px;background:#666}
-.thumb span{display:none;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
-.zone.muted .fill{background:#555}.zone.muted .db{color:var(--danger)}
-.zone.locked .fader,.zone.locked .step{opacity:.35;pointer-events:none}
+.fwrap{flex:1;min-height:50px;display:flex;justify-content:center;gap:4px;margin:calc(var(--th)/2) 0}
+.vroute{display:flex;gap:3px;writing-mode:vertical-rl;transform:rotate(180deg);font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);overflow:hidden}
+.vroute span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fader{position:relative;width:76px;flex:none;touch-action:none;cursor:pointer;--tw:40px}
+.fader .meter{position:absolute;left:50%;top:0;bottom:0;width:10px;margin-left:-5px}
+.mk{position:absolute;left:calc(50% + var(--tw) / 2 + 6px);transform:translateY(50%);font-size:9px;line-height:1;color:#5d656d;font-variant-numeric:tabular-nums;pointer-events:none}
+.mk::before{content:"";position:absolute;left:-6px;top:50%;width:4px;height:1px;background:#4d555d}
+.thumb{position:absolute;left:calc(50% - var(--tw) / 2);width:var(--tw);height:var(--th);border-radius:8px;background:rgba(233,236,239,.32);border:1px solid rgba(255,255,255,.45);box-shadow:0 2px 8px #0007;color:#1b1e21;display:grid;place-items:center;transition:background .25s,border-color .25s;pointer-events:none}
+.thumb::after{content:"";position:absolute;left:6px;right:6px;top:calc(50% - 1px);height:2px;background:rgba(255,255,255,.8)}
+.fader.active .thumb{background:#e9ecef;border-color:#fff}
+.fader.active .thumb::after{background:#666}
+.thumb span{display:none;position:relative;z-index:1;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.zone.muted .db{color:var(--danger)}
+.zone.muted .fader .meter{opacity:.35}
+.zone.locked .fader{opacity:.35;pointer-events:none}
 .mute{flex:none;width:100%;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--card2);font-weight:600;cursor:pointer}
 .mute.on{background:var(--danger);border-color:var(--danger);color:#fff}
-select,input[type=text],input[type=number],input:not([type]){height:44px;border-radius:10px;background:var(--card2);border:1px solid var(--line);padding:0 10px;font-size:15px;min-width:0}
-.zone select{flex:none;width:100%;height:40px;padding:0 6px;font-size:14px}
-.routes{flex:none;display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
-.route{display:flex;flex-direction:column;min-width:0;line-height:1.25}
-.route span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.route b{color:var(--text);font-weight:600}
-.route .rp{font-size:11px}
-.rshort{display:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mute-ph{flex:none;height:38px}
+.srcbtn{flex:none;position:relative;display:grid;place-items:center;height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card2);font-size:14px;text-align:center;cursor:pointer;min-width:0}
+.srcbtn::after{content:"";position:absolute;right:8px;top:50%;width:6px;height:6px;margin-top:-5px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);pointer-events:none}
+.srclbl{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srcbtn select{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer}
+/* master */
+.zone.master{background:#1f1b16;border-color:#4a3a22}
+.zone.master h2,.zone.master .db{color:var(--master)}
+.zone.master .vroute{color:#6b5536}
+.zone.master .thumb{border-color:rgba(240,160,60,.7);background:rgba(240,160,60,.28)}
+.zone.master .thumb::after{background:var(--master)}
+.zone.master .fader.active .thumb{background:#f5c27a;border-color:#ffd9a0}
+.zone.master .fader.active .thumb::after{background:#7a4f15}
+.allbtn{font-size:12px;line-height:1.15;color:var(--master);border-color:#4a3a22;background:#28221a;padding:0 14px 0 8px}
+.allbtn::after{border-color:var(--master)}
+.lshort{display:none}
 
-/* change-all bar */
-footer.master{flex:none;border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;justify-content:center}
-footer select{flex:1;max-width:420px}
+/* input strip (bottom) */
+.inputs{display:flex;flex-wrap:wrap;gap:8px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.inputs:empty{display:none}
+.chip{display:flex;align-items:center;gap:8px;flex:1 1 160px;min-width:0;height:44px;padding:6px 10px;border-radius:10px;background:var(--card);border:1px solid var(--line);color:var(--text);text-decoration:none}
+.chip:active{background:var(--card2)}
+.cname{flex:0 1 auto;max-width:50%;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cm{flex:1;display:flex;flex-direction:column;gap:3px;min-width:30px}
+.cog{flex:none;color:var(--muted);font-size:15px}
+
 .btn{display:inline-grid;place-items:center;height:44px;padding:0 18px;border-radius:10px;border:0;background:var(--accent2);color:#fff;font-weight:600;font-size:15px;cursor:pointer;text-decoration:none;white-space:nowrap}
 .btn:disabled{opacity:.45;cursor:default}
 .btn.ghost{background:var(--card2);border:1px solid var(--line);color:var(--text)}
+select,input[type=text],input[type=number],input:not([type]){height:44px;border-radius:10px;background:var(--card2);border:1px solid var(--line);padding:0 10px;font-size:15px;min-width:0}
 
 /* settings and input pages */
-.page{flex:1;min-height:0;overflow:auto;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
+.page{overflow:auto;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
 .pagein{max-width:760px;margin:0 auto}
 .pagehead{display:flex;align-items:center;gap:12px;margin-bottom:16px}
 .pagehead h2{margin:0;font-size:22px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.page h3{margin:24px 0 8px}
+.page h3{margin:28px 0 8px}
 .field{margin-bottom:20px}.field>label,.lbl{display:block;margin-bottom:8px;font-weight:600}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row input{flex:1;min-width:160px}
 .hint{color:var(--muted);font-size:14px;margin:6px 0}
 .found{display:flex;flex-direction:column;gap:6px;margin-top:8px}
 .dev{text-align:left;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
 .dev small{display:block;color:var(--muted)}
-.check{display:flex;gap:10px;align-items:center;margin:8px 0}.check input{width:22px;height:22px}
 .tablewrap{overflow-x:auto}
 .zt{width:100%;border-collapse:collapse}
 .zt th,.zt td{text-align:left;padding:6px;border-bottom:1px solid var(--line);vertical-align:middle}
 .zt th{color:var(--muted);font-weight:500;font-size:14px}
 .zt input:not([type=checkbox]){width:100%}.zt input[type=checkbox]{width:22px;height:22px}
 .zt .zc{max-width:110px}
+.zt select{width:100%}
 .muted{color:var(--muted)}
 .mrow{display:flex;align-items:center;gap:10px;margin-bottom:8px}
 .mrow>span:first-child{width:14px;color:var(--muted);font-size:13px}
@@ -112,60 +133,80 @@ footer select{flex:1;max-width:420px}
 .seg button{height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card2);font-weight:600;cursor:pointer}
 .seg button.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
 .gainrow input[type=range]{flex:1;min-width:140px;height:44px;accent-color:var(--accent)}
-.gainrow .step{width:52px}
+.gainrow .sbtn{width:52px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card2);font-size:22px;cursor:pointer}
 .gtxt{min-width:72px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
 
-.toast{position:fixed;left:50%;bottom:88px;transform:translate(-50%,20px);background:#2a2f34;color:var(--text);padding:10px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.2s;max-width:calc(100% - 32px);z-index:30;box-shadow:0 4px 16px #0008}
+/* change-all popup */
+.modal{position:fixed;inset:0;z-index:25;background:#000a;display:grid;place-items:center;padding:16px}
+.sheet{width:min(440px,100%);max-height:100%;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.sheet h2{margin:0 0 12px;font-size:19px}
+.mlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:10px}
+.mlist button{height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card2);font-weight:600;cursor:pointer;padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mlist button.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
+.sheet .row{justify-content:flex-end;margin-top:12px}
+#mOk{background:var(--master);color:#1b1e21;min-width:170px}
+
+.banner{position:fixed;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translateX(-50%);z-index:15;background:#3d3112;color:#ffd98a;border:1px solid #6b5420;padding:8px 14px;border-radius:10px;font-size:14px;max-width:calc(100% - 32px);text-align:center;box-shadow:0 4px 16px #0008}
+.toast{position:fixed;left:50%;bottom:90px;transform:translate(-50%,20px);background:#2a2f34;color:var(--text);padding:10px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.2s;max-width:calc(100% - 32px);z-index:30;box-shadow:0 4px 16px #0008}
 .toast.show{opacity:1;transform:translate(-50%,0)}.toast.bad{background:#5a1f22}
 
-/* portrait phone: ask to rotate */
+/* iPad in portrait: ask to rotate */
 .rotate{display:none;position:fixed;inset:0;z-index:20;background:var(--bg);flex-direction:column;align-items:center;justify-content:center;gap:20px;text-align:center;padding:24px}
-.rotate .phone{width:52px;height:90px;border:4px solid var(--text);border-radius:12px;position:relative;animation:turn 2.6s ease-in-out infinite}
-.rotate .phone::after{content:"";position:absolute;left:50%;bottom:5px;width:14px;height:3px;margin-left:-7px;border-radius:2px;background:var(--text)}
-.rotate p{margin:0;font-size:18px;max-width:280px}
+.rotate .tab{width:84px;height:112px;border:4px solid var(--text);border-radius:12px;animation:turn 2.6s ease-in-out infinite}
+.rotate p{margin:0;font-size:18px;max-width:320px}
 @keyframes turn{0%,35%{transform:rotate(0)}65%,100%{transform:rotate(-90deg)}}
-@media (prefers-reduced-motion:reduce){.rotate .phone{animation:none;transform:rotate(-90deg)}}
-@media (orientation:portrait) and (max-width:600px){body[data-view="main"]:not(.portrait-ok) .rotate{display:flex}}
+@media (prefers-reduced-motion:reduce){.rotate .tab{animation:none;transform:rotate(-90deg)}}
+@media (orientation:portrait) and (min-width:700px) and (max-width:1100px) and (hover:none) and (pointer:coarse){body[data-view="main"]:not(.portrait-ok) .rotate{display:flex}}
 
-/* compact layout for phones in landscape (short screens) */
+/* phones in portrait: swipe sideways through the faders */
+@media (max-width:600px) and (orientation:portrait){
+  main{scroll-snap-type:x mandatory}
+  #zones{grid-template-columns:repeat(var(--n,1),calc((100vw - 52px) / 3.3));justify-content:start}
+  .zone{scroll-snap-align:start}
+  header h1{font-size:17px}
+  #statusText{display:none}
+  .pill{padding:6px}
+  .lfull{display:none}.lshort{display:inline}
+  .srcbtn{padding:0 15px 0 6px;font-size:13px}
+  .allbtn{padding:0 13px 0 3px;font-size:12px}
+}
+
+/* phones in landscape (short screens): compact layout */
 @media (max-height:500px){
   :root{--th:22px}
   header{padding:4px 12px;padding-top:max(4px,env(safe-area-inset-top));gap:8px}
   header h1{font-size:15px}
   .pill{font-size:11px;padding:3px 8px}
-  .icon-btn{width:32px;height:32px;font-size:17px}
-  .inputs{flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:6px 12px 0;scrollbar-width:none}
-  .inputs::-webkit-scrollbar{display:none}
-  .chip{flex:0 0 auto;width:auto;max-width:none;height:30px;padding:3px 8px;gap:6px;border-radius:8px}
-  .cname{font-size:12px;max-width:84px}
-  .cm{flex:0 0 32px}
-  .cog{font-size:13px}
+  .icon-btn{width:34px;height:34px;font-size:17px}
+  .icon-btn svg{width:18px;height:18px}
   main{padding:6px 12px}
-  #zones{gap:6px;grid-template-rows:minmax(180px,1fr);grid-template-columns:repeat(var(--n,1),minmax(76px,170px))}
+  #zones{gap:6px;grid-template-rows:minmax(180px,1fr);grid-template-columns:repeat(var(--n,1),minmax(76px,160px))}
   .zone{padding:5px 4px;gap:4px;border-radius:10px}
   .zone h2{font-size:13px}
-  .db,.step{display:none}
-  .fwrap{gap:6px;min-height:40px}
-  .fader{width:44px}
+  .db{display:none}
+  .fader{width:58px;--tw:32px}
   .thumb::after{display:none}
   .thumb span{display:block}
-  .mute{height:28px;font-size:13px;border-radius:8px}
-  .zone select{height:30px;font-size:12px;padding:0 2px;border-radius:8px}
-  .routes{font-size:11px}
-  .route{display:none}
-  .rshort{display:block}
-  footer.master{padding:4px 12px calc(4px + env(safe-area-inset-bottom));gap:8px}
-  footer select,footer .btn{height:32px;font-size:13px}
-  .toast{bottom:48px}
-  /* main screen: title bar, input levels and "change all" share one row */
-  body[data-view="main"] #app{grid-template-columns:minmax(0,1fr) auto auto;grid-template-rows:auto minmax(0,1fr);grid-template-areas:"inputs master head" "main main main"}
-  body[data-view="main"] header{border:0;padding:6px 12px 6px 0;padding-top:max(6px,env(safe-area-inset-top))}
+  .mk{font-size:8px;left:calc(50% + var(--tw) / 2 + 3px)}
+  .mk::before{display:none}
+  .vroute{font-size:8.5px;gap:2px}
+  .mute,.mute-ph{height:28px;font-size:13px;border-radius:8px}
+  .srcbtn{height:30px;font-size:12px;border-radius:8px;padding:0 16px}
+  .srcbtn::after{right:6px;width:5px;height:5px}
+  .allbtn{font-size:11px;padding:0 13px 0 3px}
+  .lfull{display:none}.lshort{display:inline}
+  .banner{top:8px}
+  .toast{bottom:52px}
+  /* main screen: inputs, status, power and settings share one bottom row */
+  body[data-view="main"] #app{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) auto;grid-template-areas:"main main" "inputs head"}
+  body[data-view="main"] header{border:0;border-top:1px solid var(--line);padding:5px 12px calc(5px + env(safe-area-inset-bottom)) 6px}
   body[data-view="main"] header h1,body[data-view="main"] #statusText{display:none}
   body[data-view="main"] .pill{padding:6px}
-  body[data-view="main"] .inputs{padding:6px 0 6px 12px;align-items:center;padding-top:max(6px,env(safe-area-inset-top))}
-  body[data-view="main"] footer.master{border:0;padding:6px 4px;padding-top:max(6px,env(safe-area-inset-top))}
-  body[data-view="main"] footer select{flex:none;width:150px}
-  body[data-view="main"] main{border-top:1px solid var(--line);padding-bottom:max(6px,env(safe-area-inset-bottom))}
+  body[data-view="main"] .inputs{flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:5px 0 calc(5px + env(safe-area-inset-bottom)) 12px;scrollbar-width:none}
+  .inputs::-webkit-scrollbar{display:none}
+  body[data-view="main"] .chip{flex:0 0 auto;height:34px;padding:3px 8px;gap:6px;border-radius:8px}
+  body[data-view="main"] .cname{font-size:12px;max-width:90px}
+  body[data-view="main"] .cm{flex:0 0 32px}
 }
 </style>
 </head>
@@ -174,10 +215,12 @@ footer select{flex:1;max-width:420px}
   <header>
     <h1 id="title">Zone Control</h1>
     <span id="status" class="pill"><span class="dot"></span><span id="statusText">Starting…</span></span>
+    <button id="power" class="icon-btn hold" type="button" aria-label="Hold to switch the amplifier on or to standby" title="Hold to switch on / standby">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>
+    </button>
     <a href="#settings" id="cog" class="icon-btn" aria-label="Settings">⚙</a>
   </header>
 
-  <div id="inputs" class="inputs" aria-label="Input levels"></div>
   <main id="main"><div id="zones"></div></main>
 
   <section id="settingsView" class="page" hidden><div class="pagein">
@@ -193,15 +236,31 @@ footer select{flex:1;max-width:420px}
       <label for="ttl">Screen title</label>
       <input id="ttl" maxlength="40" placeholder="Zone Control" style="width:100%">
     </div>
-    <label class="check"><input type="checkbox" id="gen"> Show the noise generator as a source</label>
+
     <h3>Zones</h3>
-    <div class="tablewrap">
-      <table class="zt">
-        <thead><tr><th>Zone</th><th>Name (saved on amp)</th><th>Show</th><th>Max volume (dB)</th></tr></thead>
-        <tbody id="zoneRows"></tbody>
-      </table>
-    </div>
+    <div class="tablewrap"><table class="zt">
+      <thead><tr><th>Zone</th><th>Name (saved on amp)</th><th>Show</th><th>Max volume (dB)</th></tr></thead>
+      <tbody id="zoneRows"></tbody>
+    </table></div>
     <p class="hint">Max volume limits how far each fader can go. Leave it blank to use the amplifier's own zone maximum.</p>
+
+    <h3>Inputs</h3>
+    <div class="tablewrap"><table class="zt">
+      <thead><tr><th>Input</th><th>Show</th></tr></thead>
+      <tbody id="inRows"></tbody>
+    </table></div>
+    <p class="hint">Hidden inputs are left out of the level strip and the source lists.</p>
+
+    <h3>Power (saved on amp)</h3>
+    <div class="tablewrap"><table class="zt">
+      <tbody>
+        <tr><td>Auto on</td><td><select id="pMode"></select></td></tr>
+        <tr><td>Standby after no signal</td><td><select id="pStandby"></select></td></tr>
+        <tr><td>Mute after no signal</td><td><select id="pMute"></select></td></tr>
+      </tbody>
+    </table></div>
+    <p class="hint">Eco modes switch the network off in standby, so this page can't reach or wake the amplifier until it wakes by itself.</p>
+
     <p class="hint" id="info"></p>
     <div class="row" style="margin-top:16px"><button id="save" class="btn" type="button">Save</button><a href="#" class="btn ghost">Cancel</a></div>
   </div></section>
@@ -222,9 +281,9 @@ footer select{flex:1;max-width:420px}
     <div class="field">
       <label for="inGain">Gain / trim</label>
       <div class="row gainrow">
-        <button id="inMinus" class="step" type="button" aria-label="Gain down">−</button>
+        <button id="inMinus" class="sbtn" type="button" aria-label="Gain down">−</button>
         <input type="range" id="inGain" step="0.5" min="-15" max="15">
-        <button id="inPlus" class="step" type="button" aria-label="Gain up">+</button>
+        <button id="inPlus" class="sbtn" type="button" aria-label="Gain up">+</button>
         <span id="inGainTxt" class="gtxt"></span>
         <button id="inZero" class="btn ghost" type="button">0 dB</button>
       </div>
@@ -233,15 +292,21 @@ footer select{flex:1;max-width:420px}
     <p class="hint" id="inUsed"></p>
   </div></section>
 
-  <footer id="master" class="master">
-    <select id="allSrc" aria-label="Source for all zones"></select>
-    <button id="allBtn" class="btn" type="button">Apply to all</button>
-  </footer>
+  <div id="inputs" class="inputs" aria-label="Inputs"></div>
 </div>
 
+<div id="modal" class="modal" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <h2 id="mTitle">Change input for all zones</h2>
+    <div id="mList" class="mlist"></div>
+    <p class="hint" id="mNote"></p>
+    <div class="row"><button id="mCancel" class="btn ghost" type="button">Cancel</button><button id="mOk" class="btn hold" type="button" disabled>Hold to confirm</button></div>
+  </div>
+</div>
+<div id="banner" class="banner" role="status" hidden></div>
 <div id="rotate" class="rotate">
-  <div class="phone" aria-hidden="true"></div>
-  <p>Turn your phone sideways to see all the zones.</p>
+  <div class="tab" aria-hidden="true"></div>
+  <p>Turn your iPad sideways to see all the zones.</p>
   <button id="rotateSkip" class="btn ghost" type="button">Continue in portrait</button>
 </div>
 <div id="toast" class="toast" role="status"></div>
@@ -254,29 +319,46 @@ footer select{flex:1;max-width:420px}
      *COMMAND      command succeeded
      #COMMAND|msg  command failed
    Level meters come from SUBSCRIBE DYN (rate-limited), everything else from
-   GET plus SUBSCRIBE REG. */
+   GET plus SUBSCRIBE REG. The master fader's state is kept on the amplifier in
+   SETUP.SYSTEM.CUSTOM1 so every screen shares it. */
 'use strict';
 const LETTERS = 'ABCDEFGH';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const M_LO = -48, M_HI = 3, DYN_HZ = 10;
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const M_LO = -48, M_HI = 3, DYN_HZ = 10, HOLD_MS = 500;
 const MODES = {OFF: 'Off', '4R': '4 Ω', '8R': '8 Ω', '70V': '70 V', '100V': '100 V', BTL: 'Bridged'};
 const SENS = [['14DBU', '+14 dBu'], ['4DBU', '+4 dBu'], ['-10DBV', '−10 dBV'], ['MIC', 'Mic']];
+const POWER_MODES = [
+  ['AUDIO_ECO', 'Audio (Eco): wakes on analogue signal, network off in standby'],
+  ['AUDIO', 'Audio: wakes on analogue signal'],
+  ['AUDIO_DSP', 'Audio (Digital): wakes on any audio, incl. S/PDIF and Dante'],
+  ['TRIGGER_ECO', 'Trigger (Eco): 12 V trigger, network off in standby'],
+  ['TRIGGER', 'Trigger: 12 V trigger'],
+  ['NETWORK', 'Network only: wakes on network commands']];
+const STANDBY_OPTS = [[0, 'Never'], [300, '5 minutes'], [900, '15 minutes'], [1800, '30 minutes'], [3600, '60 minutes']];
+const MUTE_OPTS = [[0, 'Never'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'], [600, '10 minutes']];
+const MASTER_MARKS = [100, 75, 50, 25, 0];
+const ZONE_MARKS = [0, -5, -10, -20, -30, -40, -60];
 
 let api = true;   // false when the page is opened without the ESP32 (e.g. as a file on a laptop)
 let cfg = {ampIp: '', ui: {}, devices: [], scanning: false};
-let ws = null, wsOpen = false, ready = false, gen = 0, retryTimer = null, ampIp = '';
+let ws = null, wsOpen = false, ready = false, gen = 0, retryTimer = null, ampIp = '', failCount = 0;
 let regs = {}, zones = [], outs = [], inactive = {};
 let queue = [], inflight = null;
 let meters = {}, disp = {}, clipAt = {}, dynOn = false, meterRAF = 0, lastT = 0;
 const drag = {}, lastLocal = {}, pend = {}, tmr = {};
 let inId = 0, inDrag = false, inPend = null, inTmr = null, inLast = 0;
+// master fader: m = 0..1, mm = master mute, base = each zone's own level (dB), pm = mute state before master mute
+let master = {m: 1, mm: false, base: {}, pm: {}}, customOk = true, lastCustom = null, masterTimer = null, saveTimer = null;
 
-/* ---------- settings storage ---------- */
+/* ---------- settings storage (on the ESP32) ---------- */
 function U() { if (!cfg.ui || typeof cfg.ui !== 'object') cfg.ui = {}; return cfg.ui; }
 function Z(z) { const u = U(); u.zones = u.zones || {}; return u.zones[z] = u.zones[z] || {}; }
+function I(id) { const u = U(); u.inputs = u.inputs || {}; return u.inputs[id] = u.inputs[id] || {}; }
+const inHidden = id => { const v = U().inputs && U().inputs[id] && U().inputs[id].hide; return v == null ? id === 400 : !!v; };
 
 async function loadCfg() {
   try {
@@ -347,17 +429,19 @@ function connect() {
   ws = null; wsOpen = false; ready = false; dynOn = false; dropQueue(); resetMeters();
   ampIp = (cfg.ampIp || (cfg.devices && cfg.devices[0] && cfg.devices[0].ip) || '').trim();
   if (!ampIp) { status('No amplifier set', 'bad'); render(); return; }
-  status('Connecting to ' + ampIp + '…');
+  status(failCount > 1 ? "Can't reach amp, retrying…" : 'Connecting to ' + ampIp + '…', failCount > 1 ? 'bad' : '');
   render();
   let s;
   try { s = new WebSocket('ws://' + ampIp + '/ws'); } catch (e) { status('Invalid address', 'bad'); return; }
   ws = s;
-  s.onopen = () => { if (my !== gen) return; wsOpen = true; status('Loading…'); load(my); };
+  let opened = false;
+  s.onopen = () => { if (my !== gen) return; opened = true; failCount = 0; wsOpen = true; status('Loading…'); load(my); };
   s.onmessage = ev => { if (my !== gen) return; String(ev.data).split('\n').forEach(l => { l = l.replace(/\r$/, ''); if (l) handleLine(l); }); };
   s.onclose = () => {
     if (my !== gen) return;
+    if (!opened) failCount++;
     wsOpen = false; ready = false; dynOn = false; dropQueue(); resetMeters();
-    status('Disconnected, retrying…', 'bad'); render();
+    status(failCount > 1 ? "Can't reach amp, retrying…" : 'Disconnected, retrying…', 'bad'); render();
     retryTimer = setTimeout(connect, 3000);
   };
   s.onerror = () => {};
@@ -389,7 +473,8 @@ function handleLine(l) {
 /* Read everything the page needs from the amplifier, then subscribe to changes. */
 async function load(my) {
   regs = {}; inactive = {}; zones = []; outs = [];
-  for (const r of ['MODEL_NAME', 'FIRMWARE', 'SERIAL']) await g('GET SYSTEM.DEVICE.' + r);
+  for (const r of ['SYSTEM.DEVICE.MODEL_NAME', 'SYSTEM.DEVICE.FIRMWARE', 'SYSTEM.DEVICE.SERIAL', 'SYSTEM.STATUS.STATE',
+                   'SETUP.POWER.POWER_ON', 'SETUP.POWER.STANDBY_TIME', 'SETUP.POWER.MUTE_TIME', 'SETUP.SYSTEM.CUSTOM1']) await g('GET ' + r);
   const err = await g('GET ZONE.COUNT');
   if (my !== gen) return;
   if (err) { status('Amp error: ' + err.message, 'bad'); return; }
@@ -416,6 +501,10 @@ async function load(my) {
     await getAll(`GET OUT-*.${r}`, outs, o => `GET OUT-${o}.${r}`);
   if (my !== gen) return;
 
+  lastCustom = regs['SETUP.SYSTEM.CUSTOM1'] || '';
+  customOk = parseCustom(lastCustom);
+  reconcileBases();
+
   await g('SUBSCRIBE REG');
   if (my !== gen) return;
   ready = true;
@@ -423,6 +512,8 @@ async function load(my) {
   setDyn(!document.hidden);
   render();
 }
+// Keep the power state fresh (and the connection busy) every few seconds.
+setInterval(() => { if (ready && !inflight && !queue.length) cmd('GET SYSTEM.STATUS.STATE').catch(() => {}); }, 5000);
 
 /* ---------- live meters ---------- */
 function setDyn(on) {
@@ -435,14 +526,17 @@ function resetMeters() {
   $$('[data-m]').forEach(el => el.style.setProperty('--lv', '0%'));
   $$('[data-clip]').forEach(el => el.classList.remove('on'));
 }
-const pct = db => Math.min(100, Math.max(0, (db - M_LO) / (M_HI - M_LO) * 100));
+const pct = db => clamp((db - M_LO) / (M_HI - M_LO) * 100, 0, 100);
 function startMeters() { if (!meterRAF && dynOn) meterRAF = requestAnimationFrame(meterLoop); }
 function meterLoop(t) {
   meterRAF = 0;
   const dt = lastT ? Math.min(0.25, (t - lastT) / 1000) : 0;
   lastT = t;
   for (const el of $$('[data-m]')) {
-    const k = el.dataset.m, target = meters[k] ?? -144;
+    const k = el.dataset.m;
+    const target = k === 'MASTER'
+      ? Math.max(-144, ...zones.filter(visible).map(z => meters[`ZONE-${z}.DYN.SIGNAL`] ?? -144))
+      : meters[k] ?? -144;
     let d = disp[k] ?? -144;
     d = target >= d ? target : Math.max(target, d - 30 * dt);   // instant rise, 30 dB/s fall
     disp[k] = d;
@@ -469,11 +563,12 @@ const inName = id => regs[`IN-${id}.NAME`] || 'Input ' + id;
 function inputIds() {
   return Object.keys(regs).map(k => k.match(/^IN-(\d+)\.NAME$/)).filter(Boolean).map(m => +m[1]).sort((a, b) => a - b);
 }
-function primaryInputs() {   // one entry per input, stereo pairs counted once
-  return inputIds().filter(id => !(id === 400 && !U().showGen) && !(id % 2 === 1 && regs[`IN-${id - 1}.STEREO`] === '1'));
+function allInputs() {   // one entry per input, stereo pairs counted once
+  return inputIds().filter(id => !(id % 2 === 1 && regs[`IN-${id - 1}.STEREO`] === '1'));
 }
+const shownInputs = () => allInputs().filter(id => !inHidden(id));
 function allSources() {
-  const list = primaryInputs().map(id => ({id, name: inName(id)}));
+  const list = shownInputs().map(id => ({id, name: inName(id)}));
   for (const k in regs) { const m = k.match(/^MIX-(\d+)\.NAME$/); if (m) list.push({id: 499 + +m[1], name: regs[k]}); }
   return list.sort((a, b) => a.id - b.id);
 }
@@ -489,24 +584,18 @@ function zoneOptions(z) {
   if (cur != null && !list.some(o => String(o.id) === cur)) list.unshift({id: cur, name: srcName(cur)});
   return list.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('');
 }
-function routeHtml(z) {
+function vrouteHtml(z) {   // output(s), channel, mode and speaker preset, written up the side of the fader
   const rs = outs.filter(o => regs[`OUT-${o}.SRC`] === z);
-  if (!rs.length) return '<div class="route"><span>No output</span></div><div class="rshort">No output</div>';
-  const groups = {};   // compact one-liner: outputs grouped by speaker preset
-  rs.forEach(o => { const k = regs[`OUT-${o}.PRESET.NAME`] || ''; (groups[k] = groups[k] || []).push(o); });
-  const short = Object.entries(groups).map(([pre, os]) => `Out ${os.join('+')}${pre ? ' · ' + pre : ''}`).join(', ');
-  return `<div class="rshort" title="${esc(short)}">${esc(short)}</div>` + rs.map(o => {
+  const lines = rs.length ? rs.map(o => {
     const ch = regs[`OUT-${o}.SRC_CHANNEL`], mode = regs[`OUT-${o}.OUTPUT_MODE`];
     const pre = regs[`OUT-${o}.PRESET.NAME`], mod = regs[`OUT-${o}.PRESET.CUSTOMIZED`] === '1';
-    const bits = [ch === 'L' || ch === 'R' ? ch : '', MODES[mode] || mode || ''].filter(Boolean).join(' · ');
-    const name = regs[`OUT-${o}.NAME`] || 'Output ' + o;
-    return `<div class="route" title="${esc(name + (bits ? ' · ' + bits : '') + ' · ' + (pre || 'No speaker preset'))}">
-      <span><b>${esc(name)}</b>${bits ? ' · ' + esc(bits) : ''}</span>
-      <span class="rp">${pre ? esc(pre) + (mod ? ' (edited)' : '') : 'No speaker preset'}</span></div>`;
-  }).join('');
+    return [regs[`OUT-${o}.NAME`] || 'Output ' + o, ch === 'L' || ch === 'R' ? ch : '', MODES[mode] || mode || '',
+            pre ? pre + (mod ? ' (edited)' : '') : 'No preset'].filter(Boolean).join(' · ');
+  }) : ['No output'];
+  return `<div class="vroute" title="${esc(lines.join('\n'))}">${lines.map(t => `<span>${esc(t)}</span>`).join('')}</div>`;
 }
 
-/* Fader range and taper: the top half of the fader covers the most-used part of the range. */
+/* Zone fader range and taper: the top half of the fader covers the most-used part of the range. */
 function range(z) {
   let lo = parseFloat(regs[`ZONE-${z}.GAIN_MIN`]), hi = parseFloat(regs[`ZONE-${z}.GAIN_MAX`]);
   if (!isFinite(lo)) lo = -80;
@@ -516,8 +605,119 @@ function range(z) {
   if (hi <= lo) hi = lo + 1;
   return [lo, hi];
 }
-const toPos = (db, [lo, hi]) => 1 - Math.sqrt(Math.min(1, Math.max(0, (hi - db) / (hi - lo))));
+const toPos = (db, [lo, hi]) => 1 - Math.sqrt(clamp((hi - db) / (hi - lo), 0, 1));
 const toDb = (p, [lo, hi]) => Math.round((hi - (hi - lo) * (1 - p) ** 2) * 2) / 2;
+function marksHtml(z) {
+  const rg = range(z);
+  return ZONE_MARKS.filter(d => d <= rg[1] + 0.01 && d >= rg[0])
+    .map(d => `<span class="mk" style="bottom:${(toPos(d, rg) * 100).toFixed(1)}%">${d}</span>`).join('');
+}
+
+/* ---------- master fader ---------- */
+// Stored on the amp as: pzc1 m:0.750 mm:0 A:-20.0:0 C:-12.5:1 ...  (zone:base dB:muted before master mute)
+function parseCustom(s) {
+  if (!s) { master = {m: 1, mm: false, base: {}, pm: {}}; return true; }
+  if (!s.startsWith('pzc1')) return false;   // field is used by something else: don't touch it
+  const st = {m: 1, mm: false, base: {}, pm: {}};
+  s.split(' ').slice(1).forEach(t => {
+    const [k, a, b] = t.split(':');
+    if (k === 'm' && isFinite(+a)) st.m = clamp(+a, 0, 1);
+    else if (k === 'mm') st.mm = a === '1';
+    else if (/^[A-H]$/.test(k)) { if (a !== '' && isFinite(+a)) st.base[k] = +a; st.pm[k] = b === '1'; }
+  });
+  master = st;
+  return true;
+}
+function customString() {
+  return ['pzc1', 'm:' + master.m.toFixed(3), 'mm:' + (master.mm ? 1 : 0)]
+    .concat(zones.filter(z => master.base[z] != null).map(z => `${z}:${master.base[z].toFixed(1)}:${master.pm[z] ? 1 : 0}`)).join(' ');
+}
+function saveMaster() {
+  if (!customOk) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const s = customString();
+    lastCustom = s; regs['SETUP.SYSTEM.CUSTOM1'] = s;
+    cmd(`SET SETUP.SYSTEM.CUSTOM1 "${s}"`, 'custom').catch(e => fail(e));
+  }, 600);
+}
+function actualFromBase(z) {
+  const rg = range(z), b = master.base[z];
+  return b == null ? null : toDb(toPos(b, rg) * master.m, rg);
+}
+function baseFromActual(z, a) {
+  const rg = range(z);
+  if (master.m < 0.005) return master.base[z] ?? a;
+  return toDb(Math.min(1, toPos(a, rg) / master.m), rg);
+}
+// Make each zone's remembered level agree with what the amp is actually doing
+// (changes from wall controllers, the amp's own web page, other screens).
+function reconcileBases() {
+  for (const z of zones) {
+    const a = parseFloat(regs[`ZONE-${z}.GAIN`]);
+    if (!isFinite(a)) continue;
+    const exp = actualFromBase(z);
+    if (exp == null || Math.abs(exp - a) > 0.6) master.base[z] = baseFromActual(z, a);
+  }
+}
+function setMaster(p, now) {
+  master.m = clamp(Math.round(p * 100) / 100, 0, 1);
+  updateMaster();
+  for (const z of zones.filter(visible)) {
+    if (locked(z)) continue;
+    const a = actualFromBase(z);
+    if (a == null) continue;
+    regs[`ZONE-${z}.GAIN`] = a.toFixed(1); lastLocal[z] = Date.now(); pend[z] = a;
+    updateZone(z);
+  }
+  const send = () => { masterTimer = null; zones.filter(visible).forEach(z => flush(z)); };
+  if (now) { clearTimeout(masterTimer); send(); }
+  else if (!masterTimer) masterTimer = setTimeout(send, 120);
+}
+function toggleMasterMute() {
+  const vz = zones.filter(z => visible(z) && regs[`ZONE-${z}.MUTE_ENABLE`] !== '0');
+  if (!master.mm) {
+    vz.forEach(z => { master.pm[z] = regs[`ZONE-${z}.MUTE`] === '1'; });
+    master.mm = true;
+    vz.forEach(z => setMute(z, true));
+  } else {
+    master.mm = false;
+    vz.forEach(z => setMute(z, !!master.pm[z]));
+  }
+  updateMaster(); saveMaster();
+}
+function updateMaster() {
+  const el = card('M'); if (!el) return;
+  $('.thumb', el).style.bottom = `calc(${master.m * 100}% - var(--th) / 2)`;
+  $('.thumb span', el).textContent = Math.round(master.m * 100);
+  $('.db', el).textContent = Math.round(master.m * 100) + '%';
+  const mb = $('.mute', el);
+  mb.classList.toggle('on', master.mm); mb.textContent = master.mm ? 'Unmute all' : 'Mute all';
+  el.classList.toggle('muted', master.mm);
+}
+
+/* ---------- hold-to-activate ---------- */
+function holdable(el, onDone, ms = HOLD_MS) {
+  let t = null;
+  const start = e => {
+    if (el.disabled) return;
+    if (e.cancelable) e.preventDefault();
+    el.classList.add('pressing');
+    clearTimeout(t);
+    t = setTimeout(() => {
+      t = null; el.classList.remove('pressing'); el.classList.add('done');
+      setTimeout(() => el.classList.remove('done'), 300);
+      if (navigator.vibrate) navigator.vibrate(15);
+      onDone();
+    }, ms);
+  };
+  const cancel = () => { if (t) { clearTimeout(t); t = null; } el.classList.remove('pressing'); };
+  el.addEventListener('pointerdown', start);
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => el.addEventListener(ev, cancel));
+  el.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) start(e); });
+  el.addEventListener('keyup', cancel);
+  el.addEventListener('contextmenu', e => e.preventDefault());
+}
 
 /* ---------- views ---------- */
 function view() {
@@ -532,7 +732,7 @@ function scheduleRender() {
   renderTimer = setTimeout(() => {
     if (Object.values(drag).some(Boolean) || inDrag) return scheduleRender();
     const v = view();
-    if (v === 'main') renderMain(); else if (v === 'input') renderInput(); else renderMaster();
+    if (v === 'main') renderMain(); else if (v === 'input') renderInput();
   }, 60);
 }
 function render() {
@@ -540,11 +740,12 @@ function render() {
   document.body.dataset.view = v;
   const title = U().title || 'Zone Control';
   document.title = title; $('#title').textContent = title;
-  $('#main').hidden = $('#inputs').hidden = $('#master').hidden = v !== 'main';
+  $('#main').hidden = $('#inputs').hidden = v !== 'main';
   $('#settingsView').hidden = v !== 'settings';
   $('#inputView').hidden = v !== 'input';
   $('#cog').hidden = v !== 'main';
   if (v === 'settings') renderSettings(); else if (v === 'input') renderInput(); else renderMain();
+  updatePower();
   startMeters();
 }
 const card = z => document.querySelector(`.zone[data-z="${z}"]`);
@@ -552,7 +753,7 @@ const card = z => document.querySelector(`.zone[data-z="${z}"]`);
 function renderInputs() {
   const box = $('#inputs');
   if (!ready) { box.innerHTML = ''; return; }
-  box.innerHTML = primaryInputs().map(id => {
+  box.innerHTML = shownInputs().map(id => {
     const ch = regs[`IN-${id}.STEREO`] === '1' ? [id, id + 1] : [id];
     return `<a class="chip" href="#input-${id}" aria-label="Adjust ${esc(inName(id))}">
       <span class="cname">${esc(inName(id))}</span>
@@ -562,47 +763,64 @@ function renderInputs() {
   }).join('');
 }
 
+function masterCard() {
+  return `<section class="zone master" data-z="M">
+    <h2>Master</h2>
+    <div class="db"></div>
+    <div class="fwrap">
+      <div class="vroute"><span>All zones</span></div>
+      <div class="fader" role="slider" aria-label="Master volume">
+        <div class="meter v" data-m="MASTER" aria-hidden="true"></div>
+        ${MASTER_MARKS.map(v => `<span class="mk" style="bottom:${v}%">${v}</span>`).join('')}
+        <div class="thumb"><span></span></div>
+      </div>
+    </div>
+    <button class="mute hold" type="button" title="Hold to mute or unmute every zone">Mute all</button>
+    <button class="srcbtn allbtn" type="button"><span class="srclbl lfull" style="white-space:normal">Change input for all zones</span><span class="srclbl lshort">Change all</span></button>
+  </section>`;
+}
+function zoneCard(z) {
+  const n = esc(zname(z));
+  return `<section class="zone" data-z="${z}">
+    <h2 title="${n}">${n}</h2>
+    <div class="db"></div>
+    <div class="fwrap">
+      ${vrouteHtml(z)}
+      <div class="fader" role="slider" aria-label="${n} volume">
+        <div class="meter v" data-m="ZONE-${z}.DYN.SIGNAL" aria-hidden="true"></div>
+        ${marksHtml(z)}
+        <div class="thumb"><span></span></div>
+      </div>
+    </div>
+    ${regs[`ZONE-${z}.MUTE_ENABLE`] === '0' ? '<div class="mute-ph"></div>' : '<button class="mute hold" type="button" title="Hold to mute or unmute">Mute</button>'}
+    <div class="srcbtn"><span class="srclbl"></span><select class="src" aria-label="${n} source">${zoneOptions(z)}</select></div>
+  </section>`;
+}
+
 function renderMain() {
   const box = $('#zones');
-  renderMaster(); renderInputs();
+  renderInputs();
   if (!ready) {
     box.classList.add('offline');
-    if (!box.querySelector('.zone')) box.innerHTML = `<p class="empty">${ampIp ? 'Connecting to the amplifier…' : 'No amplifier set. Open settings (⚙) to add one.'}</p>`;
+    if (!box.querySelector('.zone')) {
+      box.innerHTML = `<p class="empty">${!ampIp ? 'No amplifier set. Open settings (⚙) to add one.'
+        : failCount > 1 ? "Can't reach the amplifier. It may be asleep in an Eco power mode, or switched off. Press its power button or play audio into it to wake it."
+        : 'Connecting to the amplifier…'}</p>`;
+    }
     return;
   }
   box.classList.remove('offline');
   const vis = zones.filter(visible);
-  box.style.setProperty('--n', vis.length || 1);
-  box.innerHTML = vis.map(z => `
-    <section class="zone" data-z="${z}">
-      <h2 title="${esc(zname(z))}">${esc(zname(z))}</h2>
-      <div class="db"></div>
-      <button class="step" data-d="1" type="button" aria-label="${esc(zname(z))} volume up">+</button>
-      <div class="fwrap">
-        <div class="meter v" data-m="ZONE-${z}.DYN.SIGNAL" aria-hidden="true"></div>
-        <div class="fader" role="slider" aria-label="${esc(zname(z))} volume"><div class="fill"></div><div class="thumb"><span></span></div></div>
-      </div>
-      <button class="step" data-d="-1" type="button" aria-label="${esc(zname(z))} volume down">−</button>
-      ${regs[`ZONE-${z}.MUTE_ENABLE`] === '0' ? '' : '<button class="mute" type="button">Mute</button>'}
-      <select class="src" aria-label="${esc(zname(z))} source">${zoneOptions(z)}</select>
-      <div class="routes">${routeHtml(z)}</div>
-    </section>`).join('') || '<p class="empty">No zones to show. Check settings.</p>';
+  box.style.setProperty('--n', vis.length + 1);
+  box.innerHTML = masterCard() + vis.map(zoneCard).join('');
+  bindMaster(); updateMaster();
   vis.forEach(z => { bindZone(z); updateZone(z); });
-  alignRoutes();
 }
-function alignRoutes() {   // give every card's output block the same height so the faders line up
-  const rs = $$('#zones .routes');
-  rs.forEach(r => r.style.minHeight = '');
-  const h = Math.max(0, ...rs.map(r => r.offsetHeight));
-  rs.forEach(r => r.style.minHeight = h + 'px');
-}
-window.addEventListener('resize', () => { if (view() === 'main') alignRoutes(); });
 
 function updateZone(z) {
   const el = card(z); if (!el) return;
   const rg = range(z), gv = parseFloat(regs[`ZONE-${z}.GAIN`]);
   const p = isFinite(gv) ? toPos(gv, rg) : 0;
-  $('.fill', el).style.height = (p * 100) + '%';
   $('.thumb', el).style.bottom = `calc(${p * 100}% - var(--th) / 2)`;
   $('.thumb span', el).textContent = !isFinite(gv) ? '' : gv <= -80 ? 'Off' : Math.round(gv);
   const muted = regs[`ZONE-${z}.MUTE`] === '1', lk = locked(z);
@@ -612,51 +830,62 @@ function updateZone(z) {
   const mb = $('.mute', el);
   if (mb) { mb.classList.toggle('on', muted); mb.textContent = muted ? 'Unmute' : 'Mute'; }
   const s = $('.src', el), v = regs[`ZONE-${z}.PRIMARY_SRC`];
+  $('.srclbl', el).textContent = v != null ? srcName(v) : '–';
   if (s && v != null && document.activeElement !== s) {
     if ([...s.options].some(o => o.value === v)) s.value = v; else scheduleRender();
   }
 }
 
-function bindZone(z) {
-  const el = card(z), f = $('.fader', el);
+function bindFader(f, onPos, onStart, onEnd) {
+  let id = null;
   const move = e => {
     const r = f.getBoundingClientRect();
-    const p = Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height));
-    setGain(z, toDb(p, range(z)));
+    onPos(clamp(1 - (e.clientY - r.top) / r.height, 0, 1));
   };
-  f.addEventListener('pointerdown', e => { if (locked(z)) return; drag[z] = true; f.setPointerCapture(e.pointerId); move(e); });
-  f.addEventListener('pointermove', e => { if (drag[z]) move(e); });
-  const end = () => { if (!drag[z]) return; drag[z] = false; flush(z); };
-  f.addEventListener('pointerup', end); f.addEventListener('pointercancel', end);
-  el.querySelectorAll('.step').forEach(b => b.onclick = () => {
-    if (locked(z)) return;
-    const rg = range(z);
-    let cur = parseFloat(regs[`ZONE-${z}.GAIN`]); if (!isFinite(cur)) cur = rg[0];
-    setGain(z, Math.min(cur, rg[1]) + +b.dataset.d, true);
+  f.addEventListener('pointerdown', e => {
+    if (id !== null) return;
+    id = e.pointerId; f.setPointerCapture(id); f.classList.add('active');
+    onStart && onStart(); move(e);
   });
+  f.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
+  const end = e => { if (e.pointerId !== id) return; id = null; f.classList.remove('active'); onEnd && onEnd(); };
+  f.addEventListener('pointerup', end); f.addEventListener('pointercancel', end);
+}
+function bindMaster() {
+  const el = card('M');
+  bindFader($('.fader', el), p => setMaster(p),
+    () => { drag.M = true; reconcileBases(); },
+    () => { drag.M = false; setMaster(master.m, true); saveMaster(); });
+  holdable($('.mute', el), toggleMasterMute);
+  $('.allbtn', el).onclick = openModal;
+}
+function bindZone(z) {
+  const el = card(z);
+  bindFader($('.fader', el), p => setGain(z, toDb(p, range(z))),
+    () => { drag[z] = true; },
+    () => { drag[z] = false; flush(z); master.base[z] = baseFromActual(z, parseFloat(regs[`ZONE-${z}.GAIN`])); saveMaster(); });
   const mb = $('.mute', el);
-  if (mb) mb.onclick = () => {
-    const on = regs[`ZONE-${z}.MUTE`] === '1';
-    regs[`ZONE-${z}.MUTE`] = on ? '0' : '1'; updateZone(z);
-    cmd(`SET ZONE-${z}.MUTE ${on ? 0 : 1}`).catch(e => fail(e, `GET ZONE-${z}.MUTE`));
-  };
+  if (mb) holdable(mb, () => setMute(z, regs[`ZONE-${z}.MUTE`] !== '1'));
   $('.src', el).onchange = e => {
     const v = e.target.value;
-    regs[`ZONE-${z}.PRIMARY_SRC`] = v;
+    regs[`ZONE-${z}.PRIMARY_SRC`] = v; updateZone(z);
     cmd(`SET ZONE-${z}.PRIMARY_SRC ${v}`).catch(err => fail(err, `GET ZONE-${z}.PRIMARY_SRC`));
     e.target.blur();
   };
 }
+function setMute(z, on) {
+  regs[`ZONE-${z}.MUTE`] = on ? '1' : '0'; updateZone(z);
+  cmd(`SET ZONE-${z}.MUTE ${on ? 1 : 0}`).catch(e => fail(e, `GET ZONE-${z}.MUTE`));
+}
 
 /* Volume: update the screen at once, send to the amp at most ~10 times a second. */
-function setGain(z, db, now) {
+function setGain(z, db) {
   const [lo, hi] = range(z);
-  db = Math.round(Math.min(hi, Math.max(lo, db)) * 2) / 2;
+  db = Math.round(clamp(db, lo, hi) * 2) / 2;
   regs[`ZONE-${z}.GAIN`] = db.toFixed(1);
   lastLocal[z] = Date.now();
   updateZone(z);
   pend[z] = db;
-  if (now) return flush(z);
   if (!tmr[z]) tmr[z] = setTimeout(() => flush(z), 100);
 }
 function flush(z) {
@@ -669,12 +898,17 @@ function flush(z) {
 /* A register changed on the amp (this page, another screen, a wall controller or the web UI). */
 function onReg(k) {
   const v = view();
+  if (k === 'SYSTEM.STATUS.STATE') return updatePower();
+  if (k === 'SETUP.SYSTEM.CUSTOM1') {   // another screen moved the master
+    if (regs[k] !== lastCustom && !drag.M) { lastCustom = regs[k]; customOk = parseCustom(regs[k]); reconcileBases(); updateMaster(); }
+    return;
+  }
   let m = k.match(/^ZONE-([A-H])\.(\w+)/);
   if (m) {
     const z = m[1], r = m[2];
     if (r === 'PRIMARY_SRC' && v === 'input') updateInputView();
     if (['NAME', 'STEREO', 'MUTE_ENABLE', 'GPIO_VC', 'GAIN_MIN', 'GAIN_MAX', 'SRC'].includes(r)) return scheduleRender();
-    if (r === 'GAIN' && (drag[z] || Date.now() - (lastLocal[z] || 0) < 800)) { setTimeout(() => { if (!drag[z]) updateZone(z); }, 850); return; }
+    if (r === 'GAIN' && (drag[z] || drag.M || Date.now() - (lastLocal[z] || 0) < 800)) { setTimeout(() => { if (!drag[z] && !drag.M) updateZone(z); }, 850); return; }
     return updateZone(z);
   }
   m = k.match(/^IN-(\d+)\.(\w+)$/);
@@ -692,28 +926,64 @@ function fail(e, refresh) {
   if (refresh) cmd(refresh).catch(() => {});
 }
 
-/* ---------- change all zones ---------- */
-function renderMaster() {
-  const s = $('#allSrc'), cur = s.value;
-  const list = ready ? allSources() : [];
-  s.innerHTML = '<option value="">Change all zones to…</option>' + list.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('');
-  if (list.some(o => String(o.id) === cur)) s.value = cur;
-  $('#allBtn').disabled = !ready; s.disabled = !ready;
+/* ---------- power ---------- */
+function updatePower() {
+  const st = ready ? regs['SYSTEM.STATUS.STATE'] : null;
+  const b = $('#power');
+  b.classList.toggle('on', st === 'ON');
+  b.classList.toggle('standby', st === 'STANDBY' || st === 'STANDBY_FORCED');
+  b.disabled = !ready;
+  const bn = $('#banner');
+  bn.hidden = !(view() === 'main' && (st === 'STANDBY' || st === 'STANDBY_FORCED'));
+  bn.textContent = st === 'STANDBY_FORCED' ? 'Amplifier is in protection standby (overheating or a fault). Check the amp.'
+    : 'Amplifier is in standby. Hold the power button to switch it on.';
 }
-$('#allBtn').onclick = async () => {
-  const v = $('#allSrc').value;
-  if (!v) return toast('Pick a source first');
+holdable($('#power'), () => {
+  if (!ready) return;
+  const on = regs['SYSTEM.STATUS.STATE'] === 'ON';
+  cmd(on ? 'POWER_OFF' : 'POWER_ON').then(() => {
+    toast(on ? 'Switching to standby…' : 'Switching on…');
+    regs['SYSTEM.STATUS.STATE'] = on ? 'STANDBY' : 'ON'; updatePower();
+    setTimeout(() => cmd('GET SYSTEM.STATUS.STATE').catch(() => {}), 2000);
+  }, e => toast(/E122/.test(e.message)
+    ? "The amp's Auto on mode doesn't allow power control from the network. Change it in Settings → Power."
+    : e.message, true));
+});
+
+/* ---------- change input for all zones ---------- */
+let mSel = null;
+function openModal() {
+  mSel = null;
+  $('#mList').innerHTML = allSources().map(o => `<button type="button" data-v="${o.id}">${esc(o.name)}</button>`).join('');
+  $('#mNote').textContent = 'Pick an input, then hold Confirm.';
+  $('#mOk').disabled = true;
+  $('#modal').hidden = false;
+}
+const closeModal = () => { $('#modal').hidden = true; };
+$('#mList').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  mSel = +b.dataset.v;
+  $$('#mList button').forEach(x => x.classList.toggle('on', x === b));
+  const skip = zones.filter(visible).filter(z => !allowed(z, mSel)).map(zname);
+  $('#mNote').textContent = skip.length ? `Not allowed in: ${skip.join(', ')}. Those zones will stay as they are.` : 'All zones will switch to this input.';
+  $('#mOk').disabled = false;
+};
+$('#mCancel').onclick = closeModal;
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
+holdable($('#mOk'), async () => {
+  if (mSel == null) return;
+  const v = mSel; closeModal();
   let done = 0; const skipped = [];
   await Promise.all(zones.filter(visible).map(z => {
-    if (!allowed(z, +v)) { skipped.push(zname(z)); return null; }
-    regs[`ZONE-${z}.PRIMARY_SRC`] = v; updateZone(z);
+    if (!allowed(z, v)) { skipped.push(zname(z)); return null; }
+    regs[`ZONE-${z}.PRIMARY_SRC`] = String(v); updateZone(z);
     return cmd(`SET ZONE-${z}.PRIMARY_SRC ${v}`).then(
       () => { done++; },
       () => { skipped.push(zname(z)); cmd(`GET ZONE-${z}.PRIMARY_SRC`).catch(() => {}); });
   }));
   toast(`${done} zone${done === 1 ? '' : 's'} changed to ${srcName(v)}` + (skipped.length ? ` · skipped: ${skipped.join(', ')}` : ''), skipped.length > 0);
-  $('#allSrc').value = '';
-};
+});
 
 /* ---------- input page ---------- */
 $('#sens').innerHTML = SENS.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join('');
@@ -746,7 +1016,7 @@ function updateInputView() {
 }
 function setInGain(v, now) {
   const r = $('#inGain');
-  v = Math.round(Math.min(+r.max, Math.max(+r.min, v)) * 2) / 2;
+  v = Math.round(clamp(v, +r.min, +r.max) * 2) / 2;
   regs[`IN-${inId}.GAIN`] = v.toFixed(1);
   inLast = Date.now();
   updateInputView();
@@ -779,16 +1049,20 @@ $('#sens').onclick = e => {
 })();
 
 /* ---------- settings ---------- */
+function opts(list, cur) {
+  const has = list.some(([v]) => String(v) === String(cur));
+  return (has || cur == null ? '' : `<option value="${esc(cur)}">${esc(cur)}</option>`) +
+    list.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('');
+}
 function renderSettings() {
   const d = cfg.devices || [];
   $('#ip').value = cfg.ampIp || '';
   $('#ip').placeholder = d[0] ? 'Automatic: ' + d[0].ip : 'e.g. 192.168.1.50';
   $('#ttl').value = U().title || '';
-  $('#gen').checked = !!U().showGen;
   $('#scan').hidden = !api; $('#apiNote').hidden = api;
-  renderFound(); renderSettingsZones();
+  renderFound(); renderSettingsAmp();
 }
-function renderSettingsZones() {
+function renderSettingsAmp() {
   $('#zoneRows').innerHTML = zones.map(z => {
     const act = isActive(z), c = Z(z);
     return `<tr data-z="${z}">
@@ -798,8 +1072,18 @@ function renderSettingsZones() {
       <td>${act ? `<input class="zc" type="number" step="1" min="-80" max="0" placeholder="${esc(regs[`ZONE-${z}.GAIN_MAX`] ?? '0')}" value="${esc(c.cap ?? '')}">` : '<span class="muted">Stereo pair</span>'}</td>
     </tr>`;
   }).join('') || `<tr><td colspan="4" class="muted">${ready ? 'This amplifier reported no zones.' : 'Connect to an amplifier to see its zones.'}</td></tr>`;
+  $('#inRows').innerHTML = allInputs().map(id => `<tr data-i="${id}"><td>${esc(inName(id))}${regs[`IN-${id}.STEREO`] === '1' ? ' <span class="muted">(stereo)</span>' : ''}</td>
+      <td><input type="checkbox" class="is" ${inHidden(id) ? '' : 'checked'}></td></tr>`).join('')
+    || '<tr><td colspan="2" class="muted">Connect to an amplifier to see its inputs.</td></tr>';
+  const pm = regs['SETUP.POWER.POWER_ON'], ps = regs['SETUP.POWER.STANDBY_TIME'], pu = regs['SETUP.POWER.MUTE_TIME'];
+  $('#pMode').innerHTML = opts(POWER_MODES, pm); if (pm != null) $('#pMode').value = pm;
+  $('#pStandby').innerHTML = opts(STANDBY_OPTS, ps); if (ps != null) $('#pStandby').value = ps;
+  $('#pMute').innerHTML = opts(MUTE_OPTS, pu); if (pu != null) $('#pMute').value = pu;
+  ['#pMode', '#pStandby', '#pMute'].forEach(s => { $(s).disabled = !ready; });
   $('#info').textContent = ready
-    ? [regs['SYSTEM.DEVICE.MODEL_NAME'], 'firmware ' + (regs['SYSTEM.DEVICE.FIRMWARE'] || '?'), 'serial ' + (regs['SYSTEM.DEVICE.SERIAL'] || '?'), zones.length + ' zones', outs.length + ' outputs'].filter(Boolean).join(' · ')
+    ? [regs['SYSTEM.DEVICE.MODEL_NAME'], 'firmware ' + (regs['SYSTEM.DEVICE.FIRMWARE'] || '?'), 'serial ' + (regs['SYSTEM.DEVICE.SERIAL'] || '?'),
+       zones.length + ' zones', outs.length + ' outputs'].filter(Boolean).join(' · ')
+      + (customOk ? '' : ' · Master fader levels are not shared between screens (the amp\'s CUSTOM1 field is already in use).')
     : 'Not connected to an amplifier.';
 }
 function renderFound() {
@@ -822,18 +1106,25 @@ $('#scan').onclick = async () => {
 $('#save').onclick = async () => {
   const oldIp = cfg.ampIp || '';
   cfg.ampIp = $('#ip').value.trim();
-  const u = U(); u.title = $('#ttl').value.trim(); u.showGen = $('#gen').checked;
-  const renames = [];
+  const u = U(); u.title = $('#ttl').value.trim();
+  const ampCmds = [];
   $$('#zoneRows tr[data-z]').forEach(tr => {
     const z = tr.dataset.z, c = Z(z);
     const show = $('.zs', tr); if (show) c.hide = !show.checked;
     const capEl = $('.zc', tr);
-    if (capEl) { const v = capEl.value.trim(); if (v === '' || !isFinite(parseFloat(v))) delete c.cap; else c.cap = Math.max(-80, Math.min(0, parseFloat(v))); }
+    if (capEl) { const v = capEl.value.trim(); if (v === '' || !isFinite(parseFloat(v))) delete c.cap; else c.cap = clamp(parseFloat(v), -80, 0); }
     const nEl = $('.zn', tr), n = nEl.value.replace(/"/g, '').trim().slice(0, 32);
-    if (!nEl.disabled && n && n !== regs[`ZONE-${z}.NAME`]) renames.push([z, n]);
+    if (!nEl.disabled && n && n !== regs[`ZONE-${z}.NAME`]) ampCmds.push(`SET ZONE-${z}.NAME "${n}"`);
   });
+  $$('#inRows tr[data-i]').forEach(tr => { I(tr.dataset.i).hide = !$('.is', tr).checked; });
+  if (ready) {
+    [['#pMode', 'SETUP.POWER.POWER_ON'], ['#pStandby', 'SETUP.POWER.STANDBY_TIME'], ['#pMute', 'SETUP.POWER.MUTE_TIME']].forEach(([s, r]) => {
+      const v = $(s).value;
+      if (v !== '' && v !== regs[r]) ampCmds.push(`SET ${r} ${v}`);
+    });
+  }
   try { await saveCfg(); } catch (e) { return toast(e.message, true); }
-  renames.forEach(([z, n]) => cmd(`SET ZONE-${z}.NAME "${n}"`).then(() => { regs[`ZONE-${z}.NAME`] = n; scheduleRender(); }, e => fail(e)));
+  ampCmds.forEach(c => cmd(c).then(() => cmd('GET ' + c.split(' ')[1]).catch(() => {}), e => fail(e)));
   toast('Settings saved');
   location.hash = '';
   if (cfg.ampIp !== oldIp || !wsOpen) connect(); else render();
@@ -844,7 +1135,7 @@ let toastTimer;
 function toast(msg, bad) {
   const t = $('#toast');
   t.textContent = msg; t.className = 'toast show' + (bad ? ' bad' : '');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = 'toast', bad ? 5000 : 2500);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = 'toast', bad ? 6000 : 2500);
 }
 $('#rotateSkip').onclick = () => {
   document.body.classList.add('portrait-ok');

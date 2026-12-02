@@ -2,19 +2,33 @@
 
 A simple, touch-friendly control page for **Blaze / Sonance PowerZone Connect** amplifiers, hosted on an ESP32.
 
-Staff get, for each zone (up to 8):
+### Master
 
-- the zone name and a fader with a live **signal meter** (−48 to +3 dB)
-- a **mute** button and a **source** selector
-- the **output(s)** the zone plays through, with output mode (8 Ω, 70 V…) and **speaker preset**
+The first fader is always the **Master** (0–100 %). It scales every zone in proportion to its own level and remembers the balance, so returning to 100 % restores each zone exactly. **Mute all** remembers which zones were already muted. **Change input for all zones** opens a picker; hold **Confirm** to apply.
 
-Across the top, a mini **level meter for every input** shows which sources have signal (red dot = clipping). Tapping an input opens its page with **sensitivity** (+14 dBu, +4 dBu, −10 dBV, Mic) and **gain/trim** (±15 dB). A "change all zones" selector sets every zone's source at once.
+The master's state is stored on the amplifier (in the integrator field `SETUP.SYSTEM.CUSTOM1`), so every screen shows the same master level.
 
-Everything (zone count, names, inputs, mixes, allowed sources, stereo pairing, outputs, presets) is read from the amplifier automatically.
+### Zones (up to 8)
+
+- the zone name and a fader whose rail doubles as a live **signal meter** (−48 to +3 dB), with volume markers (0, −5, −10, −20…)
+- a translucent fader knob that turns solid while you move it
+- **Mute**: hold for half a second to mute or unmute (a quick tap does nothing)
+- the **source** selector
+- the **output(s)**, channel, output mode (8 Ω, 70 V…) and **speaker preset**, written up the side of the fader
+
+### Inputs
+
+Along the bottom, a mini **level meter for every input** shows which sources have signal (red dot = clipping). Tap an input to set its **sensitivity** (+14 dBu, +4 dBu, −10 dBV, Mic) and **gain/trim** (±15 dB). Unused inputs can be hidden in Settings.
+
+### Power
+
+The power button (hold for half a second) switches the amp between **on** and **standby**, and a banner shows when it's in standby. Network power control only works in some of the amp's Auto-on modes; in the **Eco** modes the amp drops off the network in standby, so nothing can reach or wake it until it wakes by itself. Auto-on mode and the standby and mute timers can be changed in Settings.
+
+Everything (zone count, names, inputs, mixes, allowed sources, stereo pairing, outputs, presets, power settings) is read from the amplifier automatically.
 
 ### Phones and tablets
 
-The layout always fits every zone across the screen. On phones in landscape it switches to a compact layout; in portrait it asks staff to turn the phone sideways (with a "continue in portrait" option). Use **Add to Home Screen** for a full-screen app: Android opens it in landscape automatically.
+All zones fit across the screen on tablets and on phones in landscape, which get a compact layout. On phones in portrait, swipe sideways through the faders. iPads in portrait are asked to turn sideways (with a "continue in portrait" option). Use **Add to Home Screen** for a full-screen app: Android opens it in landscape automatically.
 
 ## How it works
 
@@ -52,8 +66,12 @@ Stored on the ESP32, so every tablet shares them:
 - **Amplifier IP**: leave blank to use the first amplifier found automatically
 - **Screen title**
 - **Per zone**: show/hide, and a **maximum volume** cap
-- **Zone names**: edited names are written to the amplifier itself
-- **Show noise generator** as a source (off by default)
+- **Per input**: show/hide (the noise generator is hidden by default)
+
+Written to the amplifier itself:
+
+- **Zone names**
+- **Power**: Auto-on mode, standby after no signal, mute after no signal
 
 ## Editing the page
 
