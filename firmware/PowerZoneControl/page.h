@@ -13,12 +13,12 @@ static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 <link rel="manifest" href="manifest.json">
 <title>Zone Control</title>
 <style>
-:root{--bg:#111315;--card:#1b1e21;--card2:#23272b;--line:#2c3137;--text:#e9ecef;--muted:#8a939b;--faint:#4d555d;--accent:#4fb3ff;--accent2:#2b7fc0;--master:#f0a03c;--danger:#ff5a5a;--ok:#3ccf7a;--warn:#f0b43c;--th:30px}
+:root{--bg:#111315;--card:#1b1e21;--card2:#23272b;--line:#2c3137;--text:#e9ecef;--muted:#8a939b;--faint:#4d555d;--accent:#4fb3ff;--accent2:#2b7fc0;--master:#a99bff;--danger:#ff5a5a;--ok:#3ccf7a;--warn:#f0b43c;--th:30px}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 button,select,input{font:inherit;color:inherit}
-#app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"head" "main" "inputs";height:100vh;height:100dvh;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+#app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"head" "main" "inputs";position:fixed;inset:0;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
 header{grid-area:head}main,.page{grid-area:main}#inputs{grid-area:inputs}
 
 /* header */
@@ -30,9 +30,6 @@ header h1{font-size:20px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text
 .pill.ok .dot{background:var(--ok)}.pill.bad .dot{background:var(--danger)}
 .icon-btn{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:10px;background:var(--card);color:var(--text);text-decoration:none;font-size:22px;border:1px solid var(--line);cursor:pointer;padding:0}
 .icon-btn svg{width:22px;height:22px}
-#power{color:var(--muted)}
-#power.on{color:var(--ok)}
-#power.standby{color:var(--warn);border-color:#5a4a20}
 
 /* hold-to-activate buttons: a fill sweeps across while held */
 .hold{position:relative;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
@@ -54,15 +51,15 @@ header h1{font-size:20px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text
 
 /* zones */
 main{overflow:auto;padding:12px 16px;scroll-padding-left:16px}
-#zones{display:grid;grid-template-columns:repeat(var(--n,1),minmax(84px,170px));grid-template-rows:minmax(300px,1fr);justify-content:center;gap:10px;height:100%}
-#zones.offline{opacity:.4;pointer-events:none}
+#zones{display:grid;grid-template-columns:repeat(var(--n,1),minmax(84px,240px));grid-template-rows:minmax(300px,1fr);justify-content:center;gap:10px;height:100%}
+#zones.offline,.inputs.offline{opacity:.4;pointer-events:none}
 .empty{color:var(--muted);text-align:center;padding:40px 16px;grid-column:1/-1;align-self:start;max-width:420px;margin:0 auto}
 .zone{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 8px;display:flex;flex-direction:column;gap:6px;min-width:0;min-height:0}
 .zone h2{font-size:16px;margin:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .db{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px;text-align:center;height:18px}
 .fwrap{flex:1;min-height:50px;display:flex;justify-content:center;gap:4px;margin:calc(var(--th)/2) 0}
-.vroute{display:flex;gap:3px;writing-mode:vertical-rl;transform:rotate(180deg);font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);overflow:hidden}
-.vroute span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vroute{display:flex;gap:3px;writing-mode:vertical-rl;transform:rotate(180deg);font-size:10px;line-height:1.4;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);overflow:hidden;padding:0 2px}
+.vroute span{display:block;white-space:nowrap}
 .fader{position:relative;width:76px;flex:none;touch-action:none;cursor:pointer;--tw:40px}
 .fader .meter{position:absolute;left:50%;top:0;bottom:0;width:10px;margin-left:-5px}
 .mk{position:absolute;left:calc(50% + var(--tw) / 2 + 6px);transform:translateY(50%);font-size:9px;line-height:1;color:#5d656d;font-variant-numeric:tabular-nums;pointer-events:none}
@@ -83,14 +80,14 @@ main{overflow:auto;padding:12px 16px;scroll-padding-left:16px}
 .srclbl{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .srcbtn select{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer}
 /* master */
-.zone.master{background:#1f1b16;border-color:#4a3a22}
+.zone.master{background:#1c1b26;border-color:#3a3560}
 .zone.master h2,.zone.master .db{color:var(--master)}
-.zone.master .vroute{color:#6b5536}
-.zone.master .thumb{border-color:rgba(240,160,60,.7);background:rgba(240,160,60,.28)}
+.zone.master .vroute{color:#5d5788}
+.zone.master .thumb{border-color:rgba(169,155,255,.7);background:rgba(169,155,255,.28)}
 .zone.master .thumb::after{background:var(--master)}
-.zone.master .fader.active .thumb{background:#f5c27a;border-color:#ffd9a0}
-.zone.master .fader.active .thumb::after{background:#7a4f15}
-.allbtn{font-size:12px;line-height:1.15;color:var(--master);border-color:#4a3a22;background:#28221a;padding:0 14px 0 8px}
+.zone.master .fader.active .thumb{background:#cfc6ff;border-color:#e6e1ff}
+.zone.master .fader.active .thumb::after{background:#4a3fa0}
+.allbtn{font-size:12px;line-height:1.15;color:var(--master);border-color:#3a3560;background:#23213a;padding:0 14px 0 8px}
 .allbtn::after{border-color:var(--master)}
 .lshort{display:none}
 
@@ -147,7 +144,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
 .mlist button{height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card2);font-weight:600;cursor:pointer;padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mlist button.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
 .sheet .row{justify-content:flex-end;margin-top:12px}
-#mOk{background:var(--master);color:#1b1e21;min-width:170px}
+#mOk{background:#6f5fe0;color:#fff;min-width:170px}
 
 .banner{position:fixed;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translateX(-50%);z-index:15;background:#3d3112;color:#ffd98a;border:1px solid #6b5420;padding:8px 14px;border-radius:10px;font-size:14px;max-width:calc(100% - 32px);text-align:center;box-shadow:0 4px 16px #0008}
 .toast{position:fixed;left:50%;bottom:90px;transform:translate(-50%,20px);background:#2a2f34;color:var(--text);padding:10px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.2s;max-width:calc(100% - 32px);z-index:30;box-shadow:0 4px 16px #0008}
@@ -164,7 +161,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
 /* phones in portrait: swipe sideways through the faders */
 @media (max-width:600px) and (orientation:portrait){
   main{scroll-snap-type:x mandatory}
-  #zones{grid-template-columns:repeat(var(--n,1),calc((100vw - 52px) / 3.3));justify-content:start}
+  #zones{grid-template-columns:repeat(var(--n,1),minmax(calc((100vw - 52px) / 3.3),1fr));justify-content:stretch}
   .zone{scroll-snap-align:start}
   header h1{font-size:17px}
   #statusText{display:none}
@@ -183,7 +180,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
   .icon-btn{width:34px;height:34px;font-size:17px}
   .icon-btn svg{width:18px;height:18px}
   main{padding:6px 12px}
-  #zones{gap:6px;grid-template-rows:minmax(180px,1fr);grid-template-columns:repeat(var(--n,1),minmax(76px,160px))}
+  #zones{gap:6px;grid-template-rows:minmax(180px,1fr);grid-template-columns:repeat(var(--n,1),minmax(76px,1fr));justify-content:stretch}
   .zone{padding:5px 4px;gap:4px;border-radius:10px}
   .zone h2{font-size:13px}
   .db{display:none}
@@ -218,9 +215,6 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
   <header>
     <h1 id="title">Zone Control</h1>
     <span id="status" class="pill"><span class="dot"></span><span id="statusText">Starting…</span></span>
-    <button id="power" class="icon-btn hold" type="button" aria-label="Hold to switch the amplifier on or to standby" title="Hold to switch on / standby">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>
-    </button>
     <a href="#settings" id="cog" class="icon-btn" aria-label="Settings">⚙</a>
   </header>
 
@@ -262,7 +256,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
         <tr><td>Mute after no signal</td><td><select id="pMute"></select></td></tr>
       </tbody>
     </table></div>
-    <p class="hint">Eco modes switch the network off in standby, so this page can't reach or wake the amplifier until it wakes by itself.</p>
+    <p class="hint"><strong>Recommended: Audio</strong> (wakes when music starts) or <strong>Network only</strong>. Avoid the <strong>Eco</strong> modes: they switch the network off in standby, so this page can't reach the amplifier until it wakes by itself.</p>
 
     <p class="hint" id="info"></p>
     <div class="row" style="margin-top:16px"><button id="save" class="btn" type="button">Save</button><a href="#" class="btn ghost">Cancel</a></div>
@@ -336,7 +330,7 @@ const MODES = {OFF: 'Off', '4R': '4 Ω', '8R': '8 Ω', '70V': '70 V', '100V': '1
 const SENS = [['14DBU', '+14 dBu'], ['4DBU', '+4 dBu'], ['-10DBV', '−10 dBV'], ['MIC', 'Mic']];
 const POWER_MODES = [
   ['AUDIO_ECO', 'Audio (Eco): wakes on analogue signal, network off in standby'],
-  ['AUDIO', 'Audio: wakes on analogue signal'],
+  ['AUDIO', 'Audio: wakes on analogue signal (recommended)'],
   ['AUDIO_DSP', 'Audio (Digital): wakes on any audio, incl. S/PDIF and Dante'],
   ['TRIGGER_ECO', 'Trigger (Eco): 12 V trigger, network off in standby'],
   ['TRIGGER', 'Trigger: 12 V trigger'],
@@ -345,12 +339,13 @@ const STANDBY_OPTS = [[0, 'Never'], [300, '5 minutes'], [900, '15 minutes'], [18
 const MUTE_OPTS = [[0, 'Never'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'], [600, '10 minutes']];
 const MASTER_MARKS = [100, 75, 50, 25, 0];
 const ZONE_MARKS = [0, -5, -10, -20, -30, -40, -60];
+const UNREACHABLE = "Can't reach the amplifier. It may be asleep in an Eco power mode, or switched off. Press its power button or play audio into it to wake it.";
 
 let api = true;   // false when the page is opened without the ESP32 (e.g. as a file on a laptop)
 let cfg = {ampIp: '', ui: {}, devices: [], scanning: false};
 let ws = null, wsOpen = false, ready = false, gen = 0, retryTimer = null, ampIp = '', failCount = 0;
 let regs = {}, zones = [], outs = [], inactive = {};
-let queue = [], inflight = null;
+let queue = [], inflight = [];
 let meters = {}, disp = {}, clipAt = {}, dynOn = false, meterRAF = 0, lastT = 0;
 const drag = {}, lastLocal = {}, pend = {}, tmr = {};
 let inId = 0, inDrag = false, inPend = null, inTmr = null, inLast = 0;
@@ -401,24 +396,38 @@ function cmd(text, key) {
 const g = t => cmd(t).then(() => null, e => e);   // resolves to null, or the Error
 async function getAll(pattern, ids, one) {         // wildcard GET, falling back to one GET per item
   const e = await g(pattern);
-  if (e) for (const id of ids) await g(one(id));
+  if (e) await Promise.all(ids.map(id => g(one(id))));
 }
+/* Several commands may be in flight at once. The amp echoes each command in its
+   reply (*COMMAND or #COMMAND|error), which is how replies are matched up. */
+const WINDOW = 8;
 function pump() {
-  if (inflight || !queue.length || !ws || ws.readyState !== 1) return;
-  inflight = queue.shift();
-  try { ws.send(inflight.text + '\n'); } catch (e) { finish(e); return; }
-  const text = inflight.text;
-  inflight.t = setTimeout(() => finish(new Error('No reply to: ' + text)), 4000);
+  while (inflight.length < WINDOW && queue.length && ws && ws.readyState === 1) {
+    const q = queue.shift();
+    try { ws.send(q.text + '\n'); } catch (e) { q.reject(e); continue; }
+    q.t = setTimeout(() => timedOut(q), 4000);
+    inflight.push(q);
+  }
 }
-function finish(err) {
-  const q = inflight; if (!q) return;
-  inflight = null; clearTimeout(q.t);
+function settle(text, err) {
+  if (!inflight.length) return false;
+  let i = inflight.findIndex(q => q.text === text);
+  if (i < 0) i = 0;   // echo didn't match exactly: assume replies come back in order
+  const q = inflight.splice(i, 1)[0];
+  clearTimeout(q.t);
   err ? q.reject(err) : q.resolve();
   pump();
+  return true;
+}
+function timedOut(q) {   // no reply: the connection has silently died (e.g. phone was asleep)
+  const i = inflight.indexOf(q); if (i < 0) return;
+  inflight.splice(i, 1);
+  q.reject(new Error('No reply to: ' + q.text));
+  if (wsOpen) { status('Connection lost, reconnecting…', 'bad'); connect(); }
 }
 function dropQueue() {
-  const all = (inflight ? [inflight] : []).concat(queue);
-  inflight = null; queue = [];
+  const all = inflight.concat(queue);
+  inflight = []; queue = [];
   all.forEach(q => { clearTimeout(q.t); q.reject(new Error('Disconnected')); });
 }
 
@@ -432,6 +441,7 @@ function connect() {
   ws = null; wsOpen = false; ready = false; dynOn = false; dropQueue(); resetMeters();
   ampIp = (cfg.ampIp || (cfg.devices && cfg.devices[0] && cfg.devices[0].ip) || '').trim();
   if (!ampIp) { status('No amplifier set', 'bad'); render(); return; }
+  if (!zones.length) loadSnapshot(); else cached = true;   // keep showing what we last knew
   status(failCount > 1 ? "Can't reach amp, retrying…" : 'Connecting to ' + ampIp + '…', failCount > 1 ? 'bad' : '');
   render();
   let s;
@@ -465,43 +475,39 @@ function handleLine(l) {
     regs[key] = v;
     if (ready) onReg(key);
   } else if (c === '*') {
-    finish();
+    settle(l.slice(1));
   } else if (c === '#') {
     const bar = l.indexOf('|');
     const msg = bar >= 0 ? l.slice(bar + 1) : l.slice(1);
-    if (inflight && bar >= 0) finish(new Error(msg)); else toast(msg, true);
+    if (!(bar > 0 && settle(l.slice(1, bar), new Error(msg)))) toast(msg, true);
   }
 }
 
-/* Read everything the page needs from the amplifier, then subscribe to changes. */
+/* Read everything the page needs from the amplifier (in parallel), then subscribe to changes. */
 async function load(my) {
-  regs = {}; inactive = {}; zones = []; outs = [];
-  for (const r of ['SYSTEM.DEVICE.MODEL_NAME', 'SYSTEM.DEVICE.FIRMWARE', 'SYSTEM.DEVICE.SERIAL', 'SYSTEM.STATUS.STATE',
-                   'SETUP.POWER.POWER_ON', 'SETUP.POWER.STANDBY_TIME', 'SETUP.POWER.MUTE_TIME', 'SETUP.SYSTEM.CUSTOM1']) await g('GET ' + r);
-  const err = await g('GET ZONE.COUNT');
+  if (!cached) regs = {};
+  inactive = {};
+  const t0 = performance.now();
+  const first = await Promise.all(['SYSTEM.DEVICE.MODEL_NAME', 'SYSTEM.DEVICE.FIRMWARE', 'SYSTEM.DEVICE.SERIAL', 'SYSTEM.STATUS.STATE',
+    'SETUP.POWER.POWER_ON', 'SETUP.POWER.STANDBY_TIME', 'SETUP.POWER.MUTE_TIME', 'SETUP.SYSTEM.CUSTOM1',
+    'ZONE.COUNT', 'OUT.COUNT', 'IN-*.NAME', 'IN-*.STEREO', 'MIX-*.NAME'].map(r => g('GET ' + r)));
   if (my !== gen) return;
-  if (err) { status('Amp error: ' + err.message, 'bad'); return; }
+  if (first[8]) { status('Amp error: ' + first[8].message, 'bad'); return; }
   zones = LETTERS.slice(0, Math.min(parseInt(regs['ZONE.COUNT'], 10) || 0, LETTERS.length)).split('');
-
-  await g('GET IN-*.NAME'); await g('GET IN-*.STEREO'); await g('GET MIX-*.NAME');
-  const ins = inputIds();
-  await getAll('GET IN-*.GAIN', ins, id => `GET IN-${id}.GAIN`);
-  await getAll('GET IN-*.SENS', ins.filter(id => id >= 100 && id < 200), id => `GET IN-${id}.SENS`);
-  if (my !== gen) return;
-
-  for (const z of zones) {
-    for (const r of ['NAME', 'STEREO', 'GAIN', 'GAIN_MIN', 'GAIN_MAX', 'MUTE', 'MUTE_ENABLE', 'PRIMARY_SRC', 'GPIO_VC']) {
-      const e = await g(`GET ZONE-${z}.${r}`);
-      if (my !== gen) return;
-      if (e && /E100|inactive/i.test(e.message)) { inactive[z] = true; break; }
-    }
-    if (!inactive[z]) await g(`GET ZONE-${z}.SRC-*.ENABLED`);   // if unsupported, every source is treated as allowed
-  }
-
-  await g('GET OUT.COUNT');
   outs = Array.from({length: Math.min(parseInt(regs['OUT.COUNT'], 10) || 0, 16)}, (_, i) => i + 1);
+  const ins = inputIds();
+
+  const jobs = [
+    getAll('GET IN-*.GAIN', ins, id => `GET IN-${id}.GAIN`),
+    getAll('GET IN-*.SENS', ins.filter(id => id >= 100 && id < 200), id => `GET IN-${id}.SENS`)];
   for (const r of ['NAME', 'SRC', 'SRC_CHANNEL', 'OUTPUT_MODE', 'PRESET.NAME', 'PRESET.CUSTOMIZED'])
-    await getAll(`GET OUT-*.${r}`, outs, o => `GET OUT-${o}.${r}`);
+    jobs.push(getAll(`GET OUT-*.${r}`, outs, o => `GET OUT-${o}.${r}`));
+  for (const z of zones) {
+    for (const r of ['NAME', 'STEREO', 'GAIN', 'GAIN_MIN', 'GAIN_MAX', 'MUTE', 'MUTE_ENABLE', 'PRIMARY_SRC', 'GPIO_VC'])
+      jobs.push(g(`GET ZONE-${z}.${r}`).then(e => { if (e && /E100|inactive/i.test(e.message)) inactive[z] = true; }));
+    jobs.push(g(`GET ZONE-${z}.SRC-*.ENABLED`));   // if unsupported, every source is treated as allowed
+  }
+  await Promise.all(jobs);
   if (my !== gen) return;
 
   lastCustom = regs['SETUP.SYSTEM.CUSTOM1'] || '';
@@ -511,12 +517,35 @@ async function load(my) {
   await g('SUBSCRIBE REG');
   if (my !== gen) return;
   ready = true;
+  window.loadMs = Math.round(performance.now() - t0);
   status('Connected · ' + (regs['SYSTEM.DEVICE.MODEL_NAME'] || ampIp), 'ok');
   setDyn(!document.hidden);
   render();
+  saveSnapshot();
 }
-// Keep the power state fresh (and the connection busy) every few seconds.
-setInterval(() => { if (ready && !inflight && !queue.length) cmd('GET SYSTEM.STATUS.STATE').catch(() => {}); }, 5000);
+// Keep the power state fresh (and spot a dead connection) every few seconds.
+setInterval(() => { if (ready && !inflight.length && !queue.length) cmd('GET SYSTEM.STATUS.STATE').catch(() => {}); }, 5000);
+
+/* ---------- last-known screen, shown at once while the amp reloads ---------- */
+let cached = false, snapTimer = null;
+function saveSnapshot() {
+  clearTimeout(snapTimer);
+  snapTimer = setTimeout(() => {
+    if (!ready) return;
+    try { localStorage.setItem('pzsnap', JSON.stringify({ip: ampIp, regs, zones, outs, inactive})); } catch (_) {}
+  }, 1500);
+}
+function loadSnapshot() {
+  cached = false;
+  try {
+    const s = JSON.parse(localStorage.getItem('pzsnap'));
+    if (s && s.ip === ampIp && s.regs) {
+      regs = s.regs; zones = s.zones || []; outs = s.outs || []; inactive = s.inactive || {};
+      customOk = parseCustom(regs['SETUP.SYSTEM.CUSTOM1'] || '');
+      cached = true;
+    }
+  } catch (_) {}
+}
 
 /* ---------- live meters ---------- */
 function setDyn(on) {
@@ -755,7 +784,8 @@ const card = z => document.querySelector(`.zone[data-z="${z}"]`);
 
 function renderInputs() {
   const box = $('#inputs');
-  if (!ready) { box.innerHTML = ''; return; }
+  box.classList.toggle('offline', !ready);
+  if (!ready && !cached) { box.innerHTML = ''; return; }
   box.innerHTML = shownInputs().map(id => {
     const ch = regs[`IN-${id}.STEREO`] === '1' ? [id, id + 1] : [id];
     return `<a class="chip" href="#input-${id}" aria-label="Adjust ${esc(inName(id))}">
@@ -803,16 +833,13 @@ function zoneCard(z) {
 function renderMain() {
   const box = $('#zones');
   renderInputs();
-  if (!ready) {
-    box.classList.add('offline');
-    if (!box.querySelector('.zone')) {
-      box.innerHTML = `<p class="empty">${!ampIp ? 'No amplifier set. Open settings (⚙) to add one.'
-        : failCount > 1 ? "Can't reach the amplifier. It may be asleep in an Eco power mode, or switched off. Press its power button or play audio into it to wake it."
-        : 'Connecting to the amplifier…'}</p>`;
-    }
+  box.classList.toggle('offline', !ready);
+  if (!ready && !(cached && zones.length)) {
+    box.innerHTML = `<p class="empty">${!ampIp ? 'No amplifier set. Open settings (⚙) to add one.'
+      : failCount > 1 ? UNREACHABLE : 'Connecting to the amplifier…'}</p>`;
     return;
   }
-  box.classList.remove('offline');
+  if (!ready && box.querySelector('.zone')) return;   // keep the greyed-out cards already on screen
   const vis = zones.filter(visible);
   box.style.setProperty('--n', vis.length + 1);
   box.innerHTML = masterCard() + vis.map(zoneCard).join('');
@@ -901,6 +928,7 @@ function flush(z) {
 /* A register changed on the amp (this page, another screen, a wall controller or the web UI). */
 function onReg(k) {
   const v = view();
+  saveSnapshot();
   if (k === 'SYSTEM.STATUS.STATE') return updatePower();
   if (k === 'SETUP.SYSTEM.CUSTOM1') {   // another screen moved the master
     if (regs[k] !== lastCustom && !drag.M) { lastCustom = regs[k]; customOk = parseCustom(regs[k]); reconcileBases(); updateMaster(); }
@@ -932,26 +960,13 @@ function fail(e, refresh) {
 /* ---------- power ---------- */
 function updatePower() {
   const st = ready ? regs['SYSTEM.STATUS.STATE'] : null;
-  const b = $('#power');
-  b.classList.toggle('on', st === 'ON');
-  b.classList.toggle('standby', st === 'STANDBY' || st === 'STANDBY_FORCED');
-  b.disabled = !ready;
   const bn = $('#banner');
-  bn.hidden = !(view() === 'main' && (st === 'STANDBY' || st === 'STANDBY_FORCED'));
-  bn.textContent = st === 'STANDBY_FORCED' ? 'Amplifier is in protection standby (overheating or a fault). Check the amp.'
-    : 'Amplifier is in standby. Hold the power button to switch it on.';
+  const lost = !ready && failCount > 1 && cached;
+  bn.hidden = !(view() === 'main' && (lost || st === 'STANDBY' || st === 'STANDBY_FORCED'));
+  bn.textContent = lost ? UNREACHABLE
+    : st === 'STANDBY_FORCED' ? 'Amplifier is in protection standby (overheating or a fault). Check the amp.'
+    : 'Amplifier is in standby. It will wake when audio starts playing.';
 }
-holdable($('#power'), () => {
-  if (!ready) return;
-  const on = regs['SYSTEM.STATUS.STATE'] === 'ON';
-  cmd(on ? 'POWER_OFF' : 'POWER_ON').then(() => {
-    toast(on ? 'Switching to standby…' : 'Switching on…');
-    regs['SYSTEM.STATUS.STATE'] = on ? 'STANDBY' : 'ON'; updatePower();
-    setTimeout(() => cmd('GET SYSTEM.STATUS.STATE').catch(() => {}), 2000);
-  }, e => toast(/E122/.test(e.message)
-    ? "The amp's Auto on mode doesn't allow power control from the network. Change it in Settings → Power."
-    : e.message, true));
-});
 
 /* ---------- change input for all zones ---------- */
 let mSel = null;
@@ -1149,7 +1164,7 @@ window.addEventListener('hashchange', render);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) setDyn(false);          // stop meter traffic while the screen is off
   else if (!wsOpen) connect();
-  else setDyn(true);
+  else { cmd('GET SYSTEM.STATUS.STATE').catch(() => {}); setDyn(true); }   // a dead connection times out and reconnects
 });
 
 (async () => {

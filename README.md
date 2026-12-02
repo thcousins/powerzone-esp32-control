@@ -20,9 +20,13 @@ The master's state is stored on the amplifier (in the integrator field `SETUP.SY
 
 Along the bottom, a mini **level meter for every input** shows which sources have signal (red dot = clipping). Tap an input to set its **sensitivity** (+14 dBu, +4 dBu, −10 dBV, Mic) and **gain/trim** (±15 dB). Unused inputs can be hidden in Settings.
 
-### Power
+### Power: set the amp's Auto-on mode correctly
 
-The power button (hold for half a second) switches the amp between **on** and **standby**, and a banner shows when it's in standby. Network power control only works in some of the amp's Auto-on modes; in the **Eco** modes the amp drops off the network in standby, so nothing can reach or wake it until it wakes by itself. Auto-on mode and the standby and mute timers can be changed in Settings.
+Set the amplifier's **Auto on** mode to **Audio** (wakes when music starts) or **Network only**, in Settings → Power on this page or in the amp's own web page. Avoid the **Eco** modes: they switch the amp's network off in standby, so this page can't reach it until it wakes by itself. A banner shows when the amp is in standby or can't be reached.
+
+### Fast start
+
+The page asks the amp for several things at once, so it connects in well under a second, and it shows the last-known screen (greyed out) straight away while it refreshes.
 
 Everything (zone count, names, inputs, mixes, allowed sources, stereo pairing, outputs, presets, power settings) is read from the amplifier automatically.
 
