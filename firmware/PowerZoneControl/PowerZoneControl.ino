@@ -165,6 +165,13 @@ void setup() {
   server.on("/api/config", HTTP_GET, handleGetConfig);
   server.on("/api/config", HTTP_POST, handlePostConfig);
   server.on("/api/scan", HTTP_POST, handleScan);
+  // Lets "Add to Home Screen" open the page full-screen in landscape
+  server.on("/manifest.json", HTTP_GET, [](AsyncWebServerRequest* r) {
+    r->send(200, "application/manifest+json",
+            "{\"name\":\"Zone Control\",\"short_name\":\"Zones\",\"start_url\":\"/\","
+            "\"display\":\"fullscreen\",\"orientation\":\"landscape\","
+            "\"background_color\":\"#111315\",\"theme_color\":\"#111315\"}");
+  });
   server.on("/favicon.ico", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(204); });
   server.onNotFound([](AsyncWebServerRequest* r) { r->redirect("/"); });
   server.begin();

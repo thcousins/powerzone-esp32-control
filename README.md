@@ -2,7 +2,19 @@
 
 A simple, touch-friendly control page for **Blaze / Sonance PowerZone Connect** amplifiers, hosted on an ESP32.
 
-Staff get one fader per zone, a mute button, a source selector under each zone, and a "change all zones" source selector. Everything else (zone count, zone names, input and mix names, which sources each zone may use, stereo pairing) is read from the amplifier automatically.
+Staff get, for each zone (up to 8):
+
+- the zone name and a fader with a live **signal meter** (−48 to +3 dB)
+- a **mute** button and a **source** selector
+- the **output(s)** the zone plays through, with output mode (8 Ω, 70 V…) and **speaker preset**
+
+Across the top, a mini **level meter for every input** shows which sources have signal (red dot = clipping). Tapping an input opens its page with **sensitivity** (+14 dBu, +4 dBu, −10 dBV, Mic) and **gain/trim** (±15 dB). A "change all zones" selector sets every zone's source at once.
+
+Everything (zone count, names, inputs, mixes, allowed sources, stereo pairing, outputs, presets) is read from the amplifier automatically.
+
+### Phones and tablets
+
+The layout always fits every zone across the screen. On phones in landscape it switches to a compact layout; in portrait it asks staff to turn the phone sideways (with a "continue in portrait" option). Use **Add to Home Screen** for a full-screen app: Android opens it in landscape automatically.
 
 ## How it works
 
@@ -14,7 +26,7 @@ Tablet / phone browser  ──http──▶  ESP32 (hosts the page, stores setti
 
 The page talks directly to the amplifier's WebSocket API, documented in Sonance's *Open API for Installers* (API 1.5, firmware 1.8+). The ESP32 only serves the page, keeps shared settings in flash, and searches for amplifiers with mDNS (`_pasconnect._tcp`).
 
-Changes made anywhere else (the amp's own web UI, a wall controller, another tablet) appear on every open screen, because the page subscribes to register updates.
+Changes made anywhere else (the amp's own web UI, a wall controller, another tablet) appear on every open screen, because the page subscribes to register updates (`SUBSCRIBE REG`). Level meters use `SUBSCRIBE DYN 10` (at most 10 updates a second) and stop while the screen is off.
 
 ## Requirements
 
