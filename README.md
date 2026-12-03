@@ -2,6 +2,8 @@
 
 A simple, touch-friendly control page for **Blaze / Sonance PowerZone Connect** amplifiers, hosted on an ESP32.
 
+**Version 1.0.0.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
+
 ### Master
 
 The first fader is always the **Master** (0–100 %). It scales every zone in proportion to its own level and remembers the balance, so returning to 100 % restores each zone exactly. **Mute all** remembers which zones were already muted. **Change input for all zones** opens a picker; hold **Confirm** to apply.
@@ -11,14 +13,14 @@ The master's state is stored on the amplifier (in the integrator field `SETUP.SY
 ### Zones (up to 8)
 
 - the zone name and a fader whose rail doubles as a live **signal meter** (−48 to +3 dB), with volume markers (0, −5, −10, −20…)
-- a translucent fader knob that turns solid while you move it
-- **Mute**: hold for half a second to mute or unmute (a quick tap does nothing)
+- a translucent fader knob that turns solid while you move it. Only the knob moves the fader (taps on the rail do nothing), and volume is set to the nearest 0.1 dB
+- **Mute**: hold for half a second to mute or unmute (a quick tap, or a slide, does nothing)
 - the **source** selector
 - the **output(s)**, channel, output mode (8 Ω, 70 V…) and **speaker preset**, written up the side of the fader
 
 ### Inputs
 
-Along the bottom, a mini **level meter for every input** shows which sources have signal (red dot = clipping). Tap an input to set its **sensitivity** (+14 dBu, +4 dBu, −10 dBV, Mic) and **gain/trim** (±15 dB). Unused inputs can be hidden in Settings.
+Along the bottom, a mini **level meter for every input** shows which sources have signal (red dot = clipping). Press and hold an input's ⚙ to set its **sensitivity** (+14 dBu, +4 dBu, −10 dBV, Mic) and **gain/trim** (±15 dB). Unused inputs can be hidden in Settings.
 
 ### Power: set the amp's Auto-on mode correctly
 
@@ -36,7 +38,9 @@ Settings → **Demo mode** runs a simulated 8-zone amplifier inside the page, wi
 
 ### Phones and tablets
 
-All zones fit across the screen on tablets and on phones in landscape, which get a compact layout. On phones in portrait, swipe sideways through the faders. iPads in portrait are asked to turn sideways (with a "continue in portrait" option). Use **Add to Home Screen** for a full-screen app: Android opens it in landscape automatically.
+All zones fit across the screen on tablets and on phones in landscape, which get a compact layout. On phones in portrait, scroll sideways with the knurled wheel under the faders, or by dragging a card or an empty part of a fader rail (never from a knob or button, so scrolling can't change anything).
+
+**Haptic feedback** (Settings, per device) gives small vibrations on Mute, the faders and the wheel. It works on Android; iOS Safari currently gives no haptics. iPads in portrait are asked to turn sideways (with a "continue in portrait" option). Use **Add to Home Screen** for a full-screen app: Android opens it in landscape automatically.
 
 ## How it works
 
@@ -92,13 +96,13 @@ Written to the amplifier itself:
 
 ## Editing the pages
 
-The page sources are `web/index.html` (control page) and `web/wifi.html` (Wi‑Fi setup page). After editing them, regenerate the embedded copy:
+The page sources are `web/index.html` (control page) and `web/wifi.html` (Wi‑Fi setup page), and the version number lives in `VERSION`. After editing any of them, regenerate the embedded copy:
 
 ```
 python3 tools/build_page.py
 ```
 
-That rewrites `firmware/PowerZoneControl/page.h`; don't edit `page.h` by hand. You can also test `web/index.html` directly from a laptop: open the file in a browser and either enter the amp's IP in Settings (settings are then saved in that browser only) or turn on demo mode.
+That rewrites `firmware/PowerZoneControl/page.h`, stamping the version into both the page and the firmware; don't edit `page.h` by hand. (A page opened straight from `web/` shows its version as "dev".) You can also test `web/index.html` directly from a laptop: open the file in a browser and either enter the amp's IP in Settings (settings are then saved in that browser only) or turn on demo mode.
 
 ## Important: security
 

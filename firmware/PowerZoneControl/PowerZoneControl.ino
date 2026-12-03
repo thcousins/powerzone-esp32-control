@@ -35,7 +35,7 @@
 #include <vector>
 #include <algorithm>
 
-#include "page.h"   // INDEX_HTML and WIFI_HTML (generated from web/)
+#include "page.h"   // APP_VERSION, INDEX_HTML and WIFI_HTML (generated from VERSION and web/)
 
 // ---------- options ----------
 #define DEVICE_HOSTNAME "zonecontrol"   // page at http://zonecontrol.local
@@ -340,6 +340,7 @@ static void handleGetConfig(AsyncWebServerRequest* req) {
   j += devicesJson;
   j += ",\"ui\":";
   j += uiJson;
+  j += ",\"fw\":\"" APP_VERSION "\"";
   j += ",\"wifi\":";
   j += wifi;
   j += "}";
@@ -428,7 +429,7 @@ static void handleWifiStatus(AsyncWebServerRequest* req) {
 void setup() {
   Serial.begin(115200);
   delay(200);
-  Serial.println("\nPowerZone Zone Control");
+  Serial.printf("\nPowerZone Zone Control v%s\n", APP_VERSION);
 
   if (LED_PIN >= 0) pinMode(LED_PIN, OUTPUT);
   pinMode(RESET_PIN, INPUT_PULLUP);

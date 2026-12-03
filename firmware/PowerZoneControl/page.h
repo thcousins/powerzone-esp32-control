@@ -1,5 +1,7 @@
-// GENERATED FILE - do not edit. Edit the files in web/ and run tools/build_page.py
+// GENERATED FILE - do not edit. Edit VERSION and the files in web/, then run tools/build_page.py
 #pragma once
+
+#define APP_VERSION "1.0.0"
 
 static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 <html lang="en">
@@ -29,6 +31,7 @@ header h1{font-size:20px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text
 .pill span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--warn);flex:none}
 .pill.ok .dot{background:var(--ok)}.pill.bad .dot{background:var(--danger)}
+.ver{flex:none;margin-left:-4px;writing-mode:vertical-rl;transform:rotate(180deg);font-size:10px;line-height:1;letter-spacing:.08em;color:#5d656d;font-variant-numeric:tabular-nums;white-space:nowrap;-webkit-user-select:none;user-select:none}
 .icon-btn{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:10px;background:var(--card);color:var(--text);text-decoration:none;font-size:22px;border:1px solid var(--line);cursor:pointer;padding:0}
 .icon-btn svg{width:22px;height:22px}
 
@@ -196,6 +199,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
   header h1{font-size:15px}
   .pill{font-size:11px;padding:3px 8px}
   .icon-btn{width:34px;height:34px;font-size:17px}
+  .ver{font-size:8.5px;margin-left:-3px}
   .icon-btn svg{width:18px;height:18px}
   main{padding:6px 12px}
   #zones{gap:6px;grid-template-rows:minmax(180px,1fr);grid-template-columns:repeat(var(--n,1),minmax(76px,1fr));justify-content:stretch}
@@ -237,6 +241,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
     <span id="demoTag" class="demotag" hidden title="Demo mode: not controlling a real amplifier">Demo</span>
     <span id="status" class="pill"><span class="dot"></span><span id="statusText">Starting…</span></span>
     <a href="#settings" id="cog" class="icon-btn" aria-label="Settings">⚙</a>
+    <span id="ver" class="ver" aria-label="Version"></span>
   </header>
 
   <main id="main"><div id="zones"></div></main>
@@ -358,6 +363,8 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
    GET plus SUBSCRIBE REG. The master fader's state is kept on the amplifier in
    SETUP.SYSTEM.CUSTOM1 so every screen shares it. */
 'use strict';
+// Stamped from the VERSION file by tools/build_page.py; shows "dev" when the file is opened unbuilt.
+const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.0.0');
 const LETTERS = 'ABCDEFGH';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1315,11 +1322,11 @@ function renderSettingsAmp() {
   $('#pStandby').innerHTML = opts(STANDBY_OPTS, ps); if (ps != null) $('#pStandby').value = ps;
   $('#pMute').innerHTML = opts(MUTE_OPTS, pu); if (pu != null) $('#pMute').value = pu;
   ['#pMode', '#pStandby', '#pMute'].forEach(s => { $(s).disabled = !ready; });
-  $('#info').textContent = ready
+  $('#info').textContent = 'Zone Control v' + APP_VERSION + (cfg.fw && cfg.fw !== APP_VERSION ? ' (controller firmware v' + cfg.fw + ')' : '') + ' · ' + (ready
     ? [regs['SYSTEM.DEVICE.MODEL_NAME'], 'firmware ' + (regs['SYSTEM.DEVICE.FIRMWARE'] || '?'), 'serial ' + (regs['SYSTEM.DEVICE.SERIAL'] || '?'),
        zones.length + ' zones', outs.length + ' outputs'].filter(Boolean).join(' · ')
       + (customOk ? '' : ' · Master fader levels are not shared between screens (the amp\'s CUSTOM1 field is already in use).')
-    : 'Not connected to an amplifier.';
+    : 'Not connected to an amplifier.');
 }
 function renderFound() {
   const f = $('#found');
@@ -1480,6 +1487,7 @@ function updateWheel() {
   window.addEventListener('resize', () => requestAnimationFrame(updateWheel));
 })();
 
+$('#ver').textContent = 'v' + APP_VERSION;
 $('#haptics').checked = hapticsOn;
 $('#haptics').onchange = e => {
   hapticsOn = e.target.checked;
