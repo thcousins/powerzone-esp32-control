@@ -47,7 +47,7 @@ header h1{font-size:20px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text
 .clip.on{background:var(--danger);box-shadow:0 0 6px var(--danger)}
 
 /* zones */
-main{overflow:auto;padding:12px 16px;touch-action:pan-y}   /* sideways scrolling is done with the wheel, so a swipe can't press Mute */
+main{overflow:auto;padding:12px 16px;touch-action:pan-y}   /* sideways drags are handled in script, so they skip fader knobs and never press Mute */
 #zones{display:grid;grid-template-columns:repeat(var(--n,1),minmax(84px,240px));grid-template-rows:minmax(300px,1fr);justify-content:center;gap:10px;height:100%}
 #zones.offline,.inputs.offline{opacity:.4;pointer-events:none}
 .empty{color:var(--muted);text-align:center;padding:40px 16px;grid-column:1/-1;align-self:start;max-width:420px;margin:0 auto}
@@ -1379,8 +1379,9 @@ function updateWheel() {
 }
 (() => {
   const w = $('#wheel'), m = $('#main');
-  let id = null, lastX = 0, lastT = 0, vel = 0, raf = 0, lastCard = -1;
+  let raf = 0, lastCard = -1;
   const cards = () => $$('#zones .zone');
+  const overflows = () => m.scrollWidth > m.clientWidth + 2;
   const firstCard = () => {   // index of the card nearest the left edge
     const left = m.getBoundingClientRect().left + 16; let best = 0, bd = 1e9;
     cards().forEach((c, i) => { const d = Math.abs(c.getBoundingClientRect().left - left); if (d < bd) { bd = d; best = i; } });
@@ -1393,38 +1394,80 @@ function updateWheel() {
     const target = clamp(m.scrollLeft + c.getBoundingClientRect().left - m.getBoundingClientRect().left - 16, 0, max);
     m.scrollTo({left: target, behavior: 'smooth'});
   };
-  const coast = () => {   // keep spinning after release, slowing down, then settle on a card
-    let v = vel * 16;
-    const step = () => {
-      const before = m.scrollLeft;
-      m.scrollLeft -= v * WHEEL_GAIN; v *= 0.93; detent();
-      if (Math.abs(v) < 0.5 || m.scrollLeft === before) { raf = 0; snap(); return; }
-      raf = requestAnimationFrame(step);
+
+  // One drag-to-scroll handler, used by the wheel (content moves faster than the
+  // finger) and by the fader area itself (content follows the finger).
+  function dragScroller(gain) {
+    let lastX = 0, lastT = 0, vel = 0;
+    return {
+      start(x) { cancelAnimationFrame(raf); raf = 0; lastX = x; lastT = performance.now(); vel = 0; lastCard = firstCard(); },
+      move(x) {
+        const now = performance.now(), dx = x - lastX, dt = Math.max(1, now - lastT);
+        m.scrollLeft -= dx * gain;
+        vel = 0.75 * (dx / dt) + 0.25 * vel;
+        lastX = x; lastT = now;
+        detent();
+      },
+      end() {   // keep moving after release, slowing down, then settle on a card
+        let v = performance.now() - lastT > 80 ? 0 : vel * 16;
+        const step = () => {
+          const before = m.scrollLeft;
+          m.scrollLeft -= v * gain; v *= 0.93; detent();
+          if (Math.abs(v) < 0.5 || m.scrollLeft === before) { raf = 0; snap(); return; }
+          raf = requestAnimationFrame(step);
+        };
+        raf = requestAnimationFrame(step);
+      }
     };
-    raf = requestAnimationFrame(step);
-  };
+  }
+
+  // the wheel
+  const ws = dragScroller(WHEEL_GAIN);
+  let wid = null;
   w.addEventListener('pointerdown', e => {
-    if (id !== null) return;
-    id = e.pointerId; w.setPointerCapture(id); w.classList.add('active');
-    cancelAnimationFrame(raf); raf = 0;
-    lastX = e.clientX; lastT = performance.now(); vel = 0; lastCard = firstCard();
+    if (wid !== null) return;
+    wid = e.pointerId; w.setPointerCapture(wid); w.classList.add('active');
+    ws.start(e.clientX);
   });
-  w.addEventListener('pointermove', e => {
-    if (e.pointerId !== id) return;
-    const now = performance.now(), dx = e.clientX - lastX, dt = Math.max(1, now - lastT);
-    m.scrollLeft -= dx * WHEEL_GAIN;
-    vel = 0.75 * (dx / dt) + 0.25 * vel;
-    lastX = e.clientX; lastT = now;
-    detent();
-  });
-  const end = e => {
-    if (e.pointerId !== id) return;
-    id = null; w.classList.remove('active');
-    if (performance.now() - lastT > 80) vel = 0;
-    coast();
-  };
-  w.addEventListener('pointerup', end); w.addEventListener('pointercancel', end);
+  w.addEventListener('pointermove', e => { if (e.pointerId === wid) ws.move(e.clientX); });
+  const wend = e => { if (e.pointerId !== wid) return; wid = null; w.classList.remove('active'); ws.end(); };
+  w.addEventListener('pointerup', wend); w.addEventListener('pointercancel', wend);
   w.addEventListener('wheel', e => { e.preventDefault(); m.scrollLeft += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY); }, {passive: false});
+
+  // the fader area: drag sideways anywhere except on a fader knob
+  const ms = dragScroller(1);
+  let mid = null, sx = 0, sy = 0, dragging = false;
+  m.addEventListener('pointerdown', e => {
+    if (mid !== null || view() !== 'main' || !overflows()) return;
+    if (e.target.closest('.fader.active')) return;   // a fader knob was grabbed
+    mid = e.pointerId; sx = e.clientX; sy = e.clientY; dragging = false;
+  });
+  m.addEventListener('pointermove', e => {
+    if (e.pointerId !== mid) return;
+    if (!dragging) {
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return;
+      dragging = true;
+      try { m.setPointerCapture(mid); } catch (_) {}
+      $$('.hold.pressing').forEach(b => b.dispatchEvent(new PointerEvent('pointercancel', {pointerId: mid})));
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      ms.start(sx);
+    }
+    ms.move(e.clientX);
+  });
+  const mend = e => {
+    if (e.pointerId !== mid) return;
+    mid = null;
+    if (!dragging) return;
+    dragging = false;
+    ms.end();
+    // swallow the click that would otherwise follow a drag (e.g. on "Change all")
+    const stop = ev => { ev.stopPropagation(); ev.preventDefault(); };
+    window.addEventListener('click', stop, {capture: true, once: true});
+    setTimeout(() => window.removeEventListener('click', stop, {capture: true}), 50);
+  };
+  m.addEventListener('pointerup', mend); m.addEventListener('pointercancel', mend);
+
   m.addEventListener('scroll', () => { w.style.setProperty('--kx', (-m.scrollLeft / WHEEL_GAIN).toFixed(1) + 'px'); }, {passive: true});
   window.addEventListener('resize', () => requestAnimationFrame(updateWheel));
 })();
