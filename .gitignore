@@ -1,4 +1,4 @@
-# Wi-Fi credentials
+# Older versions kept Wi-Fi credentials here; never commit it
 firmware/PowerZoneControl/secrets.h
 
 # Build output / editor files

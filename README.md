@@ -30,6 +30,10 @@ The page asks the amp for several things at once, so it connects in well under a
 
 Everything (zone count, names, inputs, mixes, allowed sources, stereo pairing, outputs, presets, power settings) is read from the amplifier automatically.
 
+### Demo mode
+
+Settings → **Demo mode** runs a simulated 8-zone amplifier inside the page, with moving meters, so you can try everything without hardware. It only affects the device you turn it on for, keeps its own settings, and shows a **DEMO** tag. You can also open the page with `?demo=1` on the end of the address.
+
 ### Phones and tablets
 
 All zones fit across the screen on tablets and on phones in landscape, which get a compact layout. On phones in portrait, swipe sideways through the faders. iPads in portrait are asked to turn sideways (with a "continue in portrait" option). Use **Add to Home Screen** for a full-screen app: Android opens it in landscape automatically.
@@ -42,26 +46,35 @@ Tablet / phone browser  ──http──▶  ESP32 (hosts the page, stores setti
         └──────── ws://<amp>/ws ────────▶  PowerZone Connect amplifier
 ```
 
-The page talks directly to the amplifier's WebSocket API, documented in Sonance's *Open API for Installers* (API 1.5, firmware 1.8+). The ESP32 only serves the page, keeps shared settings in flash, and searches for amplifiers with mDNS (`_pasconnect._tcp`).
+The page talks directly to the amplifier's WebSocket API, documented in Sonance's *Open API for Installers* (API 1.5, firmware 1.8+). The ESP32 serves the page, keeps shared settings in flash, searches for amplifiers with mDNS (`_pasconnect._tcp`), and runs its own Wi‑Fi setup hotspot.
 
 Changes made anywhere else (the amp's own web UI, a wall controller, another tablet) appear on every open screen, because the page subscribes to register updates (`SUBSCRIBE REG`). Level meters use `SUBSCRIBE DYN 10` (at most 10 updates a second) and stop while the screen is off.
 
 ## Requirements
 
-- An ESP32 board (developed for the DFRobot FireBeetle ESP32; "ESP32 Dev Module" works for most boards)
+- An ESP32 board (developed for the DFRobot FireBeetle 2 ESP32-E; "ESP32 Dev Module" works for most boards)
 - Arduino IDE 2 with the **esp32 by Espressif** board package
 - Libraries from the Library Manager: **ESP Async WebServer** and **Async TCP**, both by *ESP32Async*
 - A PowerZone Connect amplifier on firmware 1.8 or later, on the same network as the ESP32 and the tablets
 
 ## Setup
 
-1. Copy `firmware/PowerZoneControl/secrets.example.h` to `secrets.h` in the same folder and enter your Wi‑Fi name and password. `secrets.h` is ignored by git.
-2. Open `firmware/PowerZoneControl/PowerZoneControl.ino` in Arduino IDE.
-3. Select your board (FireBeetle ESP32 or ESP32 Dev Module) and port, then upload.
-4. Open the Serial Monitor at 115200 baud to see the ESP32's address.
-5. Browse to `http://zonecontrol.local/` or the address shown. The page searches for the amplifier; if it's not found, enter its IP in Settings (⚙).
+1. Open `firmware/PowerZoneControl/PowerZoneControl.ino` in Arduino IDE.
+2. Select your board (FireBeetle 2 ESP32-E or ESP32 Dev Module) and port, then upload. There is nothing to edit first: no passwords live in the code.
+3. On a phone, join the Wi‑Fi hotspot **ZoneControl-XXXX**. A setup page pops up (if it doesn't, browse to `http://192.168.4.1`).
+4. Pick your staff network, enter its password and tap **Connect**. The page shows the controller's new address.
+5. Rejoin your usual network and open `http://zonecontrol.local/` or that address. The page searches for the amplifier; if it's not found, enter its IP in Settings (⚙).
 
 Give both the ESP32 and the amplifier fixed addresses (DHCP reservations on the router) for a permanent install.
+
+### Wi‑Fi details
+
+- The Wi‑Fi password is stored only on the ESP32 (in its flash), and only once a connection has worked.
+- If the saved network can't be joined (wrong password, router replaced, out of range), the ESP32 reopens the **ZoneControl-XXXX** hotspot. It keeps retrying the saved network in the background, so after a power cut it reconnects by itself once the router is back.
+- **To change network:** Settings → Controller Wi‑Fi → hold **Change Wi‑Fi network**, or hold the board's **BOOT** button for 5 seconds. Either one forgets the network and restarts into the hotspot.
+- The ESP32 only sees **2.4 GHz** networks.
+- Status LED: slow blink = hotspot open, fast blink = connecting, off = connected.
+- The setup hotspot is open (no password) so that it's easy to join; anyone nearby could join it while it's up. To require a password, set `AP_PASSWORD` at the top of the sketch.
 
 ## Settings
 
@@ -77,15 +90,15 @@ Written to the amplifier itself:
 - **Zone names**
 - **Power**: Auto-on mode, standby after no signal, mute after no signal
 
-## Editing the page
+## Editing the pages
 
-The page source is `web/index.html`. After editing it, regenerate the embedded copy:
+The page sources are `web/index.html` (control page) and `web/wifi.html` (Wi‑Fi setup page). After editing them, regenerate the embedded copy:
 
 ```
 python3 tools/build_page.py
 ```
 
-That rewrites `firmware/PowerZoneControl/page.h`; don't edit `page.h` by hand. You can also test `web/index.html` directly from a laptop on the same network as the amp: open the file in a browser and enter the amp's IP in Settings (settings are then saved in that browser only).
+That rewrites `firmware/PowerZoneControl/page.h`; don't edit `page.h` by hand. You can also test `web/index.html` directly from a laptop: open the file in a browser and either enter the amp's IP in Settings (settings are then saved in that browser only) or turn on demo mode.
 
 ## Important: security
 

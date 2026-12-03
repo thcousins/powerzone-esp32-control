@@ -1,4 +1,4 @@
-// GENERATED FILE - do not edit. Edit web/index.html and run tools/build_page.py
+// GENERATED FILE - do not edit. Edit the files in web/ and run tools/build_page.py
 #pragma once
 
 static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
@@ -125,6 +125,9 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
 .zt .zc{max-width:110px}
 .zt select{width:100%}
 .muted{color:var(--muted)}
+.check{display:flex;gap:10px;align-items:center;margin:0 0 6px;font-weight:600;cursor:pointer}.check input{width:22px;height:22px;accent-color:#6f5fe0}
+.demotag{flex:none;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--master);background:#23213a;border:1px solid #3a3560;border-radius:6px;padding:3px 7px}
+.wifibox{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 .mrow{display:flex;align-items:center;gap:10px;margin-bottom:8px}
 .mrow>span:first-child{width:14px;color:var(--muted);font-size:13px}
 .scale{position:relative;height:16px;margin:0 19px 0 24px;font-size:11px;color:var(--muted)}
@@ -214,6 +217,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
 <div id="app">
   <header>
     <h1 id="title">Zone Control</h1>
+    <span id="demoTag" class="demotag" hidden title="Demo mode: not controlling a real amplifier">Demo</span>
     <span id="status" class="pill"><span class="dot"></span><span id="statusText">Starting…</span></span>
     <a href="#settings" id="cog" class="icon-btn" aria-label="Settings">⚙</a>
   </header>
@@ -228,6 +232,10 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
       <div id="found" class="found"></div>
       <p class="hint">Leave blank to use the first amplifier found automatically.</p>
       <p class="hint" id="apiNote" hidden>Running without the ESP32, so automatic search isn't available and settings are saved in this browser only.</p>
+    </div>
+    <div class="field">
+      <label class="check"><input type="checkbox" id="demo"> Demo mode</label>
+      <p class="hint">Simulates an 8-zone amplifier so you can try everything without hardware. Only affects this device; nothing is sent to a real amplifier.</p>
     </div>
     <div class="field">
       <label for="ttl">Screen title</label>
@@ -257,6 +265,15 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
       </tbody>
     </table></div>
     <p class="hint"><strong>Recommended: Audio</strong> (wakes when music starts) or <strong>Network only</strong>. Avoid the <strong>Eco</strong> modes: they switch the network off in standby, so this page can't reach the amplifier until it wakes by itself.</p>
+
+    <section id="wifiSec" hidden>
+      <h3>Controller Wi‑Fi</h3>
+      <div class="wifibox">
+        <p class="hint" id="wifiInfo" style="margin:0"></p>
+        <button id="wifiForget" class="btn ghost hold" type="button">Hold to change Wi‑Fi network</button>
+      </div>
+      <p class="hint">The controller restarts as a Wi‑Fi hotspot called <b id="apName">ZoneControl</b>. Join it from a phone and a setup page opens where you can choose the new network. This page stops working until that's done. You can also hold the BOOT button on the board for 5 seconds.</p>
+    </section>
 
     <p class="hint" id="info"></p>
     <div class="row" style="margin-top:16px"><button id="save" class="btn" type="button">Save</button><a href="#" class="btn ghost">Cancel</a></div>
@@ -352,8 +369,120 @@ let inId = 0, inDrag = false, inPend = null, inTmr = null, inLast = 0;
 // master fader: m = 0..1, mm = master mute, base = each zone's own level (dB), pm = mute state before master mute
 let master = {m: 1, mm: false, base: {}, pm: {}}, customOk = true, lastCustom = null, masterTimer = null, saveTimer = null;
 
+/* ---------- demo mode: a simulated 8-zone amplifier that runs inside the page ----------
+   It answers the same text commands as a real amplifier, so the rest of the page
+   can't tell the difference. Turned on per device (Settings, or ?demo=1 in the URL). */
+let demoMode = false, demoUi = {}, demoRegs = null;
+(() => {
+  let ls = null;
+  try { ls = localStorage.getItem('pzdemo'); demoUi = JSON.parse(localStorage.getItem('pzdemoui')) || {}; } catch (_) {}
+  const qs = new URLSearchParams(location.search);
+  demoMode = qs.has('demo') ? qs.get('demo') !== '0' : ls === '1';
+  if (qs.has('demo')) try { localStorage.setItem('pzdemo', demoMode ? '1' : '0'); } catch (_) {}
+})();
+function setDemo(on) {
+  demoMode = on;
+  try { localStorage.setItem('pzdemo', on ? '1' : '0'); } catch (_) {}
+  if (location.search) history.replaceState(null, '', location.pathname + location.hash);
+  regs = {}; zones = []; outs = []; inactive = {}; cached = false; failCount = 0;
+}
+function makeDemoRegs() {
+  const R = {
+    'SYSTEM.DEVICE.MODEL_NAME': 'Demo amplifier (8 zones)', 'SYSTEM.DEVICE.FIRMWARE': 'demo', 'SYSTEM.DEVICE.SERIAL': 'DEMO-0001',
+    'SYSTEM.STATUS.STATE': 'ON', 'SETUP.POWER.POWER_ON': 'AUDIO', 'SETUP.POWER.STANDBY_TIME': '1800', 'SETUP.POWER.MUTE_TIME': '300',
+    'SETUP.SYSTEM.CUSTOM1': '', 'ZONE.COUNT': '8', 'OUT.COUNT': '8', 'MIX-1.NAME': 'Background mix', 'MIX-2.NAME': 'Event mix'};
+  [[100, 'Streamer', 1], [101, 'Streamer R', 0], [102, 'TV', 0], [103, 'DJ booth', 0],
+   [200, 'Jukebox', 1], [201, 'Jukebox R', 0], [400, 'Noise generator', 0]].forEach(([id, name, st]) => {
+    R[`IN-${id}.NAME`] = name; R[`IN-${id}.STEREO`] = String(st);
+    R[`IN-${id}.GAIN`] = id === 400 ? '-20.00' : '0.00';
+    if (id < 200) R[`IN-${id}.SENS`] = id === 103 ? '4DBU' : '-10DBV';
+  });
+  const zs = [['Main Bar', -18, 100, '8R', 'Ceiling 6.5in'], ['Lounge', -22, 100, '8R', 'Ceiling 6.5in'],
+    ['Snug', -26, 100, '8R', 'Bookshelf 5in'], ['Restaurant', -24, 500, '8R', 'Pendant 6in'],
+    ['Garden', -28, 200, '70V', 'Outdoor 8in'], ['Function Room', -30, 103, '8R', 'Surface 8in'],
+    ['Toilets', -35, 100, '70V', ''], ['Smoking Area', -32, 200, '70V', 'Outdoor 5in']];
+  zs.forEach(([name, gain, src, mode, preset], i) => {
+    const z = LETTERS[i], o = i + 1;
+    Object.assign(R, {
+      [`ZONE-${z}.NAME`]: name, [`ZONE-${z}.STEREO`]: '0', [`ZONE-${z}.GAIN`]: gain.toFixed(2),
+      [`ZONE-${z}.GAIN_MIN`]: '-80.00', [`ZONE-${z}.GAIN_MAX`]: '0.00', [`ZONE-${z}.MUTE`]: '0',
+      [`ZONE-${z}.MUTE_ENABLE`]: '1', [`ZONE-${z}.PRIMARY_SRC`]: String(src), [`ZONE-${z}.GPIO_VC`]: '0',
+      [`OUT-${o}.NAME`]: `Output ${o}`, [`OUT-${o}.SRC`]: z, [`OUT-${o}.SRC_CHANNEL`]: '', [`OUT-${o}.OUTPUT_MODE`]: mode,
+      [`OUT-${o}.PRESET.NAME`]: preset, [`OUT-${o}.PRESET.CUSTOMIZED`]: o === 4 ? '1' : '0'});
+    [100, 102, 103, 200, 400, 500, 501].forEach(s => { R[`ZONE-${z}.SRC-${s}.ENABLED`] = (z === 'G' && s === 103) ? '0' : '1'; });
+  });
+  return R;
+}
+class DemoSocket {
+  constructor() {
+    if (!demoRegs) demoRegs = makeDemoRegs();
+    this.readyState = 0; this.reg = false; this.dyn = null;
+    this.t0 = setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 120);
+  }
+  send(text) {
+    String(text).split('\n').forEach(c => {
+      c = c.trim(); if (!c) return;
+      const out = this.handle(c);
+      setTimeout(() => this.emit(out), 12);
+    });
+  }
+  emit(lines) { if (this.readyState === 1 && this.onmessage && lines.length) this.onmessage({data: lines.join('\n') + '\n'}); }
+  close() { this.readyState = 3; clearTimeout(this.t0); clearInterval(this.dyn); }
+  line(k) { const v = demoRegs[k]; return /NAME|FIRMWARE|SERIAL|CUSTOM/.test(k) ? `+${k} "${v}"` : `+${k} ${v}`; }
+  handle(c) {
+    const R = demoRegs, m = c.match(/^(\S+)\s*(\S*)\s*(.*)$/), verb = m[1].toUpperCase(), key = m[2], val = m[3];
+    const err = e => [`#${c}|${e}`], ok = k => (this.reg && k ? [this.line(k)] : []).concat('*' + c);
+    if (verb === 'GET') {
+      const re = new RegExp('^' + key.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^.]*') + '$');
+      const ks = Object.keys(R).filter(k => re.test(k));
+      return ks.length ? ks.map(k => this.line(k)).concat('*' + c) : err('E107: Unknown parameter');
+    }
+    if (verb === 'SET') {
+      if (!(key in R)) return err('E107: Unknown parameter');
+      let v = val.replace(/^"(.*)"$/, '$1');
+      if (/\.GAIN$/.test(key)) {
+        v = parseFloat(v); if (!isFinite(v)) return err('E104: Invalid value');
+        v = (key.startsWith('ZONE-') ? clamp(v, -80, 0) : clamp(v, -48, 15)).toFixed(2);
+      }
+      if (/^ZONE-.\.PRIMARY_SRC$/.test(key) && R[key.replace('PRIMARY_SRC', `SRC-${v}.ENABLED`)] === '0') return err('E130: Source is disabled');
+      R[key] = v;
+      return ok(key);
+    }
+    if (verb === 'SUBSCRIBE' || verb === 'UNSUBSCRIBE') {
+      const on = verb === 'SUBSCRIBE';
+      if (key === 'REG' || !key) this.reg = on;
+      if (key === 'DYN' || !key) {
+        clearInterval(this.dyn); this.dyn = null;
+        if (on) this.dyn = setInterval(() => this.emit(this.levels()), 1000 / clamp(parseFloat(val) || 10, 1, 30));
+      }
+      return ['*' + c];
+    }
+    if (verb === 'POWER_ON' || verb === 'POWER_OFF') { R['SYSTEM.STATUS.STATE'] = verb === 'POWER_ON' ? 'ON' : 'STANDBY'; return ok('SYSTEM.STATUS.STATE'); }
+    return err('E101: Command not recognised');
+  }
+  levels() {   // made-up but plausible music levels
+    const R = demoRegs, t = performance.now() / 1000, on = R['SYSTEM.STATUS.STATE'] === 'ON', L = [], lv = {};
+    const wave = (base, ph, sw = 6) => base + sw * Math.sin(t * 2.1 + ph) + 3 * Math.sin(t * 7.3 + ph * 2) + (Math.random() - 0.5) * 4;
+    const raw = {100: wave(-14, 0), 101: wave(-15, 0.7), 102: t % 9 < 0.5 ? 1.5 : wave(-24, 2, 8),
+      103: t % 20 < 7 ? wave(-20, 3, 10) : -144, 200: wave(-18, 4), 201: wave(-18.5, 4.6), 400: -144};
+    for (const id in raw) {
+      const db = !on || raw[id] < -100 ? -144 : Math.min(3, raw[id] + (parseFloat(R[`IN-${id}.GAIN`]) || 0));
+      lv[id] = db;
+      L.push(`+IN-${id}.DYN.SIGNAL ${db.toFixed(2)}`, `+IN-${id}.DYN.CLIP ${db > 0 ? 1 : 0}`);
+    }
+    const srcLv = s => s >= 500 ? Math.max(lv[100], lv[200]) - 3 : R[`IN-${s}.STEREO`] === '1' ? Math.max(lv[s], lv[s + 1]) : lv[s] ?? -144;
+    for (let i = 0; i < 8; i++) {
+      const z = LETTERS[i], g = parseFloat(R[`ZONE-${z}.GAIN`]);
+      let db = srcLv(+R[`ZONE-${z}.PRIMARY_SRC`]);
+      db = !on || R[`ZONE-${z}.MUTE`] === '1' || db < -100 || g <= -80 ? -144 : Math.min(3, db + (g + 20) * 0.7 + 6);
+      L.push(`+ZONE-${z}.DYN.SIGNAL ${db.toFixed(2)}`);
+    }
+    return L;
+  }
+}
+
 /* ---------- settings storage (on the ESP32) ---------- */
-function U() { if (!cfg.ui || typeof cfg.ui !== 'object') cfg.ui = {}; return cfg.ui; }
+function U() { if (demoMode) return demoUi; if (!cfg.ui || typeof cfg.ui !== 'object') cfg.ui = {}; return cfg.ui; }
 function Z(z) { const u = U(); u.zones = u.zones || {}; return u.zones[z] = u.zones[z] || {}; }
 function I(id) { const u = U(); u.inputs = u.inputs || {}; return u.inputs[id] = u.inputs[id] || {}; }
 const inHidden = id => { const v = U().inputs && U().inputs[id] && U().inputs[id].hide; return v == null ? id === 400 : !!v; };
@@ -373,6 +502,7 @@ async function refreshDevices() {
   try { const r = await fetch('api/config', {cache: 'no-store'}); const c = await r.json(); cfg.devices = c.devices || []; cfg.scanning = !!c.scanning; } catch (_) {}
 }
 async function saveCfg() {
+  if (demoMode) { try { localStorage.setItem('pzdemoui', JSON.stringify(demoUi)); } catch (_) {} return; }
   if (api) {
     const body = new URLSearchParams({ampIp: cfg.ampIp || '', ui: JSON.stringify(U())});
     const r = await fetch('api/config', {method: 'POST', body});
@@ -439,13 +569,13 @@ function connect() {
   const my = ++gen;
   if (ws) { ws.onclose = ws.onmessage = ws.onopen = null; try { ws.close(); } catch (_) {} }
   ws = null; wsOpen = false; ready = false; dynOn = false; dropQueue(); resetMeters();
-  ampIp = (cfg.ampIp || (cfg.devices && cfg.devices[0] && cfg.devices[0].ip) || '').trim();
+  ampIp = demoMode ? 'demo' : (cfg.ampIp || (cfg.devices && cfg.devices[0] && cfg.devices[0].ip) || '').trim();
   if (!ampIp) { status('No amplifier set', 'bad'); render(); return; }
   if (!zones.length) loadSnapshot(); else cached = true;   // keep showing what we last knew
-  status(failCount > 1 ? "Can't reach amp, retrying…" : 'Connecting to ' + ampIp + '…', failCount > 1 ? 'bad' : '');
+  status(failCount > 1 ? "Can't reach amp, retrying…" : demoMode ? 'Starting demo…' : 'Connecting to ' + ampIp + '…', failCount > 1 ? 'bad' : '');
   render();
   let s;
-  try { s = new WebSocket('ws://' + ampIp + '/ws'); } catch (e) { status('Invalid address', 'bad'); return; }
+  try { s = demoMode ? new DemoSocket() : new WebSocket('ws://' + ampIp + '/ws'); } catch (e) { status('Invalid address', 'bad'); return; }
   ws = s;
   let opened = false;
   s.onopen = () => { if (my !== gen) return; opened = true; failCount = 0; wsOpen = true; status('Loading…'); load(my); };
@@ -529,6 +659,7 @@ setInterval(() => { if (ready && !inflight.length && !queue.length) cmd('GET SYS
 /* ---------- last-known screen, shown at once while the amp reloads ---------- */
 let cached = false, snapTimer = null;
 function saveSnapshot() {
+  if (demoMode) return;
   clearTimeout(snapTimer);
   snapTimer = setTimeout(() => {
     if (!ready) return;
@@ -537,6 +668,7 @@ function saveSnapshot() {
 }
 function loadSnapshot() {
   cached = false;
+  if (demoMode) return;
   try {
     const s = JSON.parse(localStorage.getItem('pzsnap'));
     if (s && s.ip === ampIp && s.regs) {
@@ -772,6 +904,7 @@ function render() {
   document.body.dataset.view = v;
   const title = U().title || 'Zone Control';
   document.title = title; $('#title').textContent = title;
+  $('#demoTag').hidden = !demoMode;
   $('#main').hidden = $('#inputs').hidden = v !== 'main';
   $('#settingsView').hidden = v !== 'settings';
   $('#inputView').hidden = v !== 'input';
@@ -835,7 +968,7 @@ function renderMain() {
   renderInputs();
   box.classList.toggle('offline', !ready);
   if (!ready && !(cached && zones.length)) {
-    box.innerHTML = `<p class="empty">${!ampIp ? 'No amplifier set. Open settings (⚙) to add one.'
+    box.innerHTML = `<p class="empty">${!ampIp ? 'No amplifier set. Open settings (⚙) to add one, or turn on demo mode to try it out.'
       : failCount > 1 ? UNREACHABLE : 'Connecting to the amplifier…'}</p>`;
     return;
   }
@@ -1078,8 +1211,28 @@ function renderSettings() {
   $('#ip').placeholder = d[0] ? 'Automatic: ' + d[0].ip : 'e.g. 192.168.1.50';
   $('#ttl').value = U().title || '';
   $('#scan').hidden = !api; $('#apiNote').hidden = api;
-  renderFound(); renderSettingsAmp();
+  $('#demo').checked = demoMode;
+  $('#ip').disabled = $('#scan').disabled = demoMode;
+  renderFound(); renderSettingsAmp(); renderWifi();
 }
+function renderWifi() {
+  const w = cfg.wifi;
+  $('#wifiSec').hidden = !api || !w;
+  if (!w) return;
+  const sig = w.rssi > -60 ? 'strong' : w.rssi > -70 ? 'good' : w.rssi > -80 ? 'weak' : 'very weak';
+  $('#wifiInfo').textContent = w.ssid ? `Connected to ${w.ssid} (${sig} signal) · ${w.ip} · http://${w.host}.local` : 'Not connected.';
+  $('#apName').textContent = w.ap || 'ZoneControl';
+}
+holdable($('#wifiForget'), async () => {
+  try { await fetch('api/wifi/forget', {method: 'POST'}); } catch (_) {}
+  toast(`Restarting as Wi‑Fi hotspot ${(cfg.wifi && cfg.wifi.ap) || 'ZoneControl'}. Join it from a phone to choose the new network.`);
+});
+$('#demo').onchange = e => {
+  setDemo(e.target.checked);
+  toast(demoMode ? 'Demo mode on: simulated 8-zone amplifier' : 'Demo mode off');
+  location.hash = '';
+  connect();
+};
 function renderSettingsAmp() {
   $('#zoneRows').innerHTML = zones.map(z => {
     const act = isActive(z), c = Z(z);
@@ -1169,14 +1322,221 @@ document.addEventListener('visibilitychange', () => {
 
 (async () => {
   await loadCfg();
-  if (api && !cfg.ampIp && !(cfg.devices || []).length) {   // nothing known yet: give the ESP32 a moment to search
+  if (!demoMode && api && !cfg.ampIp && !(cfg.devices || []).length) {   // nothing known yet: give the ESP32 a moment to search
     status('Searching for amplifiers…');
     try { await fetch('api/scan', {method: 'POST'}); } catch (_) {}
     for (let i = 0; i < 6; i++) { await sleep(1000); await refreshDevices(); if (!cfg.scanning) break; }
   }
-  if (!cfg.ampIp && !(cfg.devices || []).length) location.hash = '#settings';
+  if (!demoMode && !cfg.ampIp && !(cfg.devices || []).length) location.hash = '#settings';
   render();
   connect();
+})();
+</script>
+</body>
+</html>
+)pzpage";
+
+static const char WIFI_HTML[] PROGMEM = R"pzpage(<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111315">
+<title>Zone Control Wi‑Fi setup</title>
+<style>
+:root{--bg:#111315;--card:#1b1e21;--card2:#23272b;--line:#2c3137;--text:#e9ecef;--muted:#8a939b;--accent:#6f5fe0;--ok:#3ccf7a;--danger:#ff6b6b}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+main{max-width:480px;margin:0 auto;padding:24px 16px 40px}
+h1{font-size:24px;margin:0 0 6px}
+h2{font-size:15px;margin:0;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.sub{color:var(--muted);margin:0 0 20px}
+.head{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+.link{background:none;border:0;color:#a99bff;font-weight:600;padding:8px 0;cursor:pointer}
+.list{display:flex;flex-direction:column;gap:6px}
+.item{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);text-align:left;cursor:pointer}
+.item:active{background:var(--card2)}
+.item .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.other{margin-top:6px;color:var(--muted);font-weight:600}
+.bars{display:flex;align-items:flex-end;gap:2px;height:16px;flex:none}
+.bars i{display:block;width:4px;border-radius:1px;background:#3a4047}
+.bars i:nth-child(1){height:25%}.bars i:nth-child(2){height:50%}.bars i:nth-child(3){height:75%}.bars i:nth-child(4){height:100%}
+.bars i.on{background:var(--text)}
+.lock{flex:none;width:14px;height:14px;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+label{display:block;font-weight:600;margin-bottom:14px}
+input{display:block;width:100%;height:48px;margin-top:6px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card2);font-size:16px}
+.pw{display:flex;gap:8px;align-items:flex-end}.pw input{flex:1}
+.pw button{flex:none;height:48px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card2);cursor:pointer}
+.row{display:flex;gap:10px;justify-content:flex-end;margin-top:4px}
+.btn{height:48px;padding:0 20px;border-radius:10px;border:0;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+.btn.ghost{background:var(--card2);border:1px solid var(--line);color:var(--text)}
+.btn:disabled{opacity:.5}
+.muted{color:var(--muted)}
+.result h3{margin:0 0 8px;font-size:18px}
+.result p{margin:6px 0}
+.result.ok{border-color:#235c3a}.result.ok h3{color:var(--ok)}
+.result.bad{border-color:#6b2a2a}.result.bad h3{color:var(--danger)}
+.addr{display:block;margin:8px 0;padding:10px 12px;border-radius:10px;background:var(--card2);font-family:ui-monospace,Menlo,monospace;font-size:17px;-webkit-user-select:all;user-select:all;word-break:break-all}
+.spin{display:inline-block;width:16px;height:16px;margin-right:8px;vertical-align:-3px;border:2px solid #555;border-top-color:var(--text);border-radius:50%;animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+.foot{color:var(--muted);font-size:13px;margin-top:24px;text-align:center}
+</style>
+</head>
+<body>
+<main>
+  <h1>Zone Control</h1>
+  <p class="sub">Choose the Wi‑Fi network for this controller. It must be the same network as the amplifier. The password is stored only on the controller.</p>
+
+  <div id="result" class="card result" hidden></div>
+
+  <section id="pick">
+    <div class="head"><h2>Networks</h2><button id="rescan" class="link" type="button">Search again</button></div>
+    <div id="list" class="list"><p class="muted"><span class="spin"></span>Searching…</p></div>
+    <button id="other" class="item other" type="button">Other network…</button>
+  </section>
+
+  <form id="form" class="card" hidden autocomplete="off">
+    <label>Network name
+      <input id="ssid" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false">
+    </label>
+    <label id="pwRow">Password
+      <span class="pw"><input id="pass" type="password" maxlength="64" autocapitalize="none" autocorrect="off" spellcheck="false"><button id="show" type="button">Show</button></span>
+    </label>
+    <div class="row"><button id="back" class="btn ghost" type="button">Back</button><button id="go" class="btn" type="submit">Connect</button></div>
+  </form>
+
+  <p class="foot" id="foot"></p>
+</main>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LOCK = '<svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-label="Password protected"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+let nets = [], info = {}, scanTimer = null, pollTimer = null;
+
+const bars = r => r > -60 ? 4 : r > -67 ? 3 : r > -75 ? 2 : 1;
+function show(which) {   // 'pick' | 'form' | 'none'
+  $('#pick').hidden = which !== 'pick';
+  $('#form').hidden = which !== 'form';
+}
+function result(kind, html) {
+  const r = $('#result');
+  r.className = 'card result' + (kind ? ' ' + kind : '');
+  r.innerHTML = html; r.hidden = !html;
+}
+
+async function scan(refresh) {
+  clearTimeout(scanTimer);
+  if (refresh) $('#list').innerHTML = '<p class="muted"><span class="spin"></span>Searching…</p>';
+  try {
+    const r = await fetch('/wifi/scan' + (refresh ? '?refresh=1' : ''), {cache: 'no-store'});
+    const j = await r.json();
+    nets = j.networks || [];
+    if (nets.length || !j.scanning) renderList();
+    if (j.scanning) scanTimer = setTimeout(() => scan(false), 1500);
+  } catch (e) {
+    scanTimer = setTimeout(() => scan(false), 3000);
+  }
+}
+function renderList() {
+  $('#list').innerHTML = nets.length ? nets.map((n, i) => {
+    const b = bars(n.rssi);
+    return `<button class="item" type="button" data-i="${i}">
+      <span class="name">${esc(n.ssid)}</span>${n.open ? '' : LOCK}
+      <span class="bars" aria-label="Signal ${b} of 4">${[1,2,3,4].map(k => `<i class="${k <= b ? 'on' : ''}"></i>`).join('')}</span></button>`;
+  }).join('') : '<p class="muted">No networks found. Only 2.4 GHz networks are visible to the controller.</p>';
+}
+$('#list').onclick = e => {
+  const b = e.target.closest('.item'); if (!b) return;
+  const n = nets[+b.dataset.i];
+  openForm(n.ssid, n.open);
+};
+$('#other').onclick = () => openForm('', false);
+$('#rescan').onclick = () => scan(true);
+$('#back').onclick = () => { show('pick'); };
+$('#show').onclick = () => {
+  const p = $('#pass'); p.type = p.type === 'password' ? 'text' : 'password';
+  $('#show').textContent = p.type === 'password' ? 'Show' : 'Hide';
+};
+function openForm(ssid, open) {
+  result('', '');
+  $('#ssid').value = ssid; $('#ssid').readOnly = !!ssid;
+  $('#pass').value = ''; $('#pwRow').hidden = open;
+  show('form');
+  (ssid ? (open ? $('#go') : $('#pass')) : $('#ssid')).focus();
+}
+
+$('#form').onsubmit = async e => {
+  e.preventDefault();
+  const ssid = $('#ssid').value.trim(), pass = $('#pwRow').hidden ? '' : $('#pass').value;
+  if (!ssid) return $('#ssid').focus();
+  if (pass && (pass.length < 8 || pass.length > 64)) { result('bad', '<h3>Check the password</h3><p>Wi‑Fi passwords are 8 to 64 characters.</p>'); return; }
+  $('#go').disabled = true;
+  try {
+    const r = await fetch('/wifi/save', {method: 'POST', body: new URLSearchParams({ssid, pass})});
+    if (!r.ok) throw new Error(await r.text());
+  } catch (err) {
+    $('#go').disabled = false;
+    result('bad', `<h3>Couldn't start</h3><p>${esc(err.message)}</p>`);
+    return;
+  }
+  $('#go').disabled = false;
+  show('none');
+  result('', `<p><span class="spin"></span>Connecting to <b>${esc(ssid)}</b>…</p>`);
+  poll(0, 0);
+};
+
+/* After a successful connection the controller's hotspot may move to the router's
+   Wi-Fi channel, which can briefly disconnect this phone. Repeated failures to reach
+   the controller therefore usually mean success. */
+async function poll(n, misses) {
+  clearTimeout(pollTimer);
+  let s;
+  try { s = await (await fetch('/wifi/status', {cache: 'no-store'})).json(); info = s; misses = 0; }
+  catch (e) {
+    if (++misses >= 4) {
+      result('', `<h3>Lost contact with the controller</h3>
+        <p>That usually means it has joined the network. Rejoin your usual Wi‑Fi and open:</p>
+        <span class="addr">http://${esc(info.host || 'zonecontrol')}.local</span>
+        <p class="muted">If it isn't there after a minute, rejoin <b>${esc(info.ap || 'the ZoneControl hotspot')}</b> and try again.</p>`);
+      return;
+    }
+    pollTimer = setTimeout(() => poll(n + 1, misses), 1500);
+    return;
+  }
+  if (s.state === 'connecting' && n < 40) { pollTimer = setTimeout(() => poll(n + 1, misses), 1000); return; }
+  showState(s);
+}
+function showState(s) {
+  $('#foot').textContent = s.ap ? `This controller: ${s.ap}` : '';
+  if (s.state === 'connected') {
+    show('none');
+    result('ok', `<h3>Connected to ${esc(s.ssid)}</h3>
+      <p>Now rejoin your usual Wi‑Fi network and open either of these in your browser:</p>
+      <span class="addr">http://${esc(s.host)}.local</span>
+      <span class="addr">http://${esc(s.message)}</span>
+      <p class="muted">Tip: add the page to your home screen. This hotspot will close by itself shortly.</p>
+      <p><button class="link" type="button" id="again">Choose a different network</button></p>`);
+    $('#again').onclick = () => { result('', ''); show('pick'); scan(true); };
+  } else if (s.state === 'failed') {
+    result('bad', `<h3>Couldn't connect to ${esc(s.ssid)}</h3><p>${esc(s.message)}</p><p class="muted">Check the password and try again.</p>`);
+    show('pick'); scan(true);
+  } else if (s.state === 'connecting') {
+    result('', `<p>Still trying to connect to <b>${esc(s.ssid)}</b>. Check the password and try again if nothing happens.</p>`);
+    show('pick'); scan(false);
+  } else {
+    result(s.saved ? 'bad' : '', s.saved ? `<h3>Can't reach ${esc(s.saved)}</h3><p>The controller couldn't join its saved network, so it opened this hotspot. It keeps retrying in the background, or you can choose a network below.</p>` : '');
+    show('pick'); scan(false);
+  }
+}
+
+(async () => {
+  try { info = await (await fetch('/wifi/status', {cache: 'no-store'})).json(); } catch (e) {}
+  if (info.state === 'connecting') { show('none'); result('', `<p><span class="spin"></span>Connecting to <b>${esc(info.ssid)}</b>…</p>`); poll(0, 0); }
+  else showState(info);
 })();
 </script>
 </body>

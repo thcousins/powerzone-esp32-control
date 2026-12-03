@@ -3,40 +3,92 @@
   ----------------------
   Serves a simple staff control page for Blaze / Sonance PowerZone Connect
   amplifiers from an ESP32. The page in the browser talks directly to the
-  amplifier's WebSocket API; the ESP32 only hosts the page, stores shared
-  settings and finds amplifiers on the network with mDNS.
+  amplifier's WebSocket API; the ESP32 hosts the page, stores shared settings,
+  finds amplifiers on the network with mDNS, and handles its own Wi-Fi setup.
 
-  Board:     DFRobot FireBeetle ESP32 (any ESP32 works; "ESP32 Dev Module" is fine)
+  Wi-Fi setup
+    On first power-up (or whenever the saved network can't be joined) the
+    ESP32 opens an open hotspot called "ZoneControl-XXXX". Join it from a
+    phone: a setup page pops up where you pick the network and enter its
+    password. The password is stored only on the ESP32. While the hotspot is
+    up, the ESP32 keeps retrying the saved network in the background.
+    To choose a different network later: Settings -> "Change Wi-Fi network"
+    on the control page, or hold the BOOT button for 5 seconds.
+
+  Status LED: slow blink = setup hotspot open, fast blink = connecting,
+              off = connected (stays dark in the bar).
+
+  Board:     DFRobot FireBeetle 2 ESP32-E (any ESP32 works; "ESP32 Dev Module" is fine)
   Libraries: ESP Async WebServer + Async TCP (both by ESP32Async)
 
-  Before uploading, copy secrets.example.h to secrets.h and fill in your Wi-Fi.
-  The page itself lives in web/index.html; page.h is generated from it by
-  tools/build_page.py - edit index.html, not page.h.
+  The pages live in web/index.html and web/wifi.html; page.h is generated from
+  them by tools/build_page.py - edit the HTML files, not page.h.
 */
 
 #include <WiFi.h>
+#include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
+#include <esp_mac.h>
+#include <vector>
+#include <algorithm>
 
-#include "secrets.h"   // WIFI_SSID, WIFI_PASS (not committed to git)
-#include "page.h"      // INDEX_HTML (generated from web/index.html)
+#include "page.h"   // INDEX_HTML and WIFI_HTML (generated from web/)
 
-#ifndef DEVICE_HOSTNAME
+// ---------- options ----------
 #define DEVICE_HOSTNAME "zonecontrol"   // page at http://zonecontrol.local
-#endif
+#define AP_PREFIX       "ZoneControl-"  // setup hotspot name, followed by 4 hex digits
+#define AP_PASSWORD     ""              // "" = open hotspot; or 8+ characters
+#define LED_PIN         2               // FireBeetle 2 ESP32-E onboard LED; -1 to disable
+#define RESET_PIN       0               // BOOT button; hold 5 s to forget Wi-Fi
+
+const unsigned long CONNECT_TIMEOUT_MS = 20000;   // give up on a connection attempt after this
+const unsigned long RETRY_SAVED_MS     = 90000;   // retry the saved network this often while the hotspot is up
+const unsigned long LOST_TO_PORTAL_MS  = 60000;   // open the hotspot after this long without Wi-Fi
+const unsigned long AP_LINGER_MS       = 30000;   // keep the hotspot this long after connecting (if no one is on it)
+const unsigned long AP_MAX_LINGER_MS   = 300000;  // ...and never longer than this
 
 AsyncWebServer server(80);
-Preferences prefs;
+DNSServer dns;
+Preferences prefs, wifiPrefs;
 SemaphoreHandle_t stateLock;
 
+// ---------- page settings (shared by every screen) ----------
 String ampIp;                 // saved amplifier address ("" = use the first one found)
-String uiJson = "{}";         // page settings (title, hidden zones, volume caps), stored as-is
+String uiJson = "{}";         // page settings (title, hidden zones/inputs, volume caps), stored as-is
 String devicesJson = "[]";    // last mDNS search result
-volatile bool scanRequested = true;   // search once at boot
-volatile bool scanning = true;
-unsigned long lastWifiCheck = 0;
+volatile bool scanRequested = false;
+volatile bool scanning = false;
+
+// ---------- Wi-Fi state ----------
+enum NetState { NET_IDLE, NET_CONNECTING, NET_ONLINE };
+NetState net = NET_IDLE;
+bool apOn = false;
+String apName;
+String savedSsid, savedPass;           // stored in NVS, only after a successful connection
+String trySsid, tryPass;               // the current attempt
+bool tryIsNew = false;                 // attempt came from the setup page (save on success)
+unsigned long tryStart = 0, lastRetry = 0, onlineSince = 0, offlineSince = 0, apSince = 0;
+volatile uint8_t lastReason = 0;
+volatile int discCount = 0;
+
+// set by web handlers, acted on in loop()
+volatile bool pendingTry = false;
+String pendingSsid, pendingPass;
+volatile bool forgetRequested = false;
+unsigned long forgetAt = 0;
+
+// what the setup page shows
+String portalState = "idle";           // idle | connecting | connected | failed
+String portalSsid, portalMsg;
+
+// Wi-Fi network list for the setup page
+volatile bool wifiScanRequested = false;
+bool wifiScanning = false;
+unsigned long wifiScanStart = 0;
+String wifiListJson = "[]";
 
 // ---------- helpers ----------
 static String jsonEscape(const String& s) {
@@ -60,8 +112,25 @@ static bool validHost(const String& s) {
   return true;
 }
 
-// Look for amplifiers advertising _pasconnect._tcp. Runs in loop(), never in a web handler.
-static void doScan() {
+static void lock()   { xSemaphoreTake(stateLock, portMAX_DELAY); }
+static void unlock() { xSemaphoreGive(stateLock); }
+
+static const char* reasonText(uint8_t r) {
+  switch (r) {
+    case 2: case 15: case 202: case 204: return "Wrong password, or the network refused the connection.";
+    case 201: case 210: case 211: return "Network not found. Is it in range, and is it a 2.4 GHz network?";
+    case 212: return "Signal too weak.";
+    default: return "Couldn't connect.";
+  }
+}
+
+// Requests that arrive on the setup hotspot get the setup page; everything else gets the control page.
+static bool onHotspot(AsyncWebServerRequest* r) {
+  return apOn && r->client() && r->client()->localIP() == WiFi.softAPIP();
+}
+
+// ---------- amplifier discovery (runs in loop, never in a web handler) ----------
+static void doAmpScan() {
   int n = MDNS.queryService("pasconnect", "tcp");
   String out = "[";
   for (int i = 0; i < n; i++) {
@@ -75,23 +144,184 @@ static void doScan() {
     out += "\"}";
   }
   out += "]";
-  xSemaphoreTake(stateLock, portMAX_DELAY);
+  lock();
   devicesJson = out;
   scanning = false;
-  xSemaphoreGive(stateLock);
+  unlock();
   Serial.printf("Amplifier search: found %d\n", n > 0 ? n : 0);
 }
 
-// ---------- web handlers ----------
-static void handleIndex(AsyncWebServerRequest* req) {
-  AsyncWebServerResponse* res =
-      req->beginResponse(200, "text/html", (const uint8_t*)INDEX_HTML, strlen(INDEX_HTML));
+// ---------- Wi-Fi ----------
+static void startMdns() {
+  MDNS.end();
+  if (MDNS.begin(DEVICE_HOSTNAME)) MDNS.addService("http", "tcp", 80);
+  else Serial.println("mDNS failed to start");
+}
+
+static void startAP() {
+  if (apOn) return;
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.softAP(apName.c_str(), strlen(AP_PASSWORD) ? AP_PASSWORD : nullptr);
+  delay(100);
+  dns.start(53, "*", WiFi.softAPIP());
+  apOn = true;
+  apSince = millis();
+  wifiScanRequested = true;
+  Serial.printf("Setup hotspot \"%s\" open. Join it and go to http://%s/\n",
+                apName.c_str(), WiFi.softAPIP().toString().c_str());
+}
+
+static void stopAP() {
+  if (!apOn) return;
+  dns.stop();
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+  apOn = false;
+  Serial.println("Setup hotspot closed");
+}
+
+static void beginAttempt(const String& ssid, const String& pass, bool isNew) {
+  WiFi.disconnect();
+  delay(50);
+  trySsid = ssid;
+  tryPass = pass;
+  tryIsNew = isNew;
+  lastReason = 0;
+  discCount = 0;
+  tryStart = millis();
+  net = NET_CONNECTING;
+  WiFi.begin(ssid.c_str(), pass.c_str());
+  if (isNew) {
+    lock();
+    portalState = "connecting";
+    portalSsid = ssid;
+    portalMsg = "";
+    unlock();
+  }
+  Serial.printf("Connecting to \"%s\"...\n", ssid.c_str());
+}
+
+static void onConnected() {
+  net = NET_ONLINE;
+  onlineSince = millis();
+  offlineSince = 0;
+  if (tryIsNew || trySsid != savedSsid || tryPass != savedPass) {
+    savedSsid = trySsid;
+    savedPass = tryPass;
+    wifiPrefs.putString("ssid", savedSsid);
+    wifiPrefs.putString("pass", savedPass);
+  }
+  String ip = WiFi.localIP().toString();
+  lock();
+  if (tryIsNew || portalState == "connecting") {
+    portalState = "connected";
+    portalSsid = trySsid;
+    portalMsg = ip;
+  }
+  scanning = true;
+  unlock();
+  scanRequested = true;
+  startMdns();
+  Serial.printf("Connected to \"%s\". Open http://%s/ or http://%s.local/\n",
+                trySsid.c_str(), ip.c_str(), DEVICE_HOSTNAME);
+}
+
+static void onConnectFailed() {
+  uint8_t r = lastReason;
+  WiFi.disconnect();
+  net = NET_IDLE;
+  lastRetry = millis();
+  if (tryIsNew) {
+    lock();
+    portalState = "failed";
+    portalSsid = trySsid;
+    portalMsg = reasonText(r);
+    unlock();
+  }
+  Serial.printf("Couldn't connect to \"%s\" (reason %u)\n", trySsid.c_str(), r);
+  startAP();
+}
+
+static void forgetWifi() {
+  Serial.println("Forgetting Wi-Fi network and restarting");
+  wifiPrefs.clear();
+  delay(300);
+  ESP.restart();
+}
+
+static void runWifiScan() {
+  if (wifiScanRequested && !wifiScanning && net != NET_CONNECTING) {
+    wifiScanRequested = false;
+    if (WiFi.scanNetworks(true) == WIFI_SCAN_FAILED) return;
+    wifiScanning = true;
+    wifiScanStart = millis();
+  }
+  if (!wifiScanning) return;
+  int n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_RUNNING && millis() - wifiScanStart < 15000) return;
+  wifiScanning = false;
+  if (n < 0) { WiFi.scanDelete(); return; }
+
+  struct Net { String ssid; int rssi; bool open; };
+  std::vector<Net> list;
+  for (int i = 0; i < n; i++) {
+    String s = WiFi.SSID(i);
+    if (!s.length()) continue;   // hidden network
+    int rssi = WiFi.RSSI(i);
+    bool open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
+    bool dup = false;
+    for (auto& e : list) if (e.ssid == s) { dup = true; if (rssi > e.rssi) e.rssi = rssi; }
+    if (!dup) list.push_back({s, rssi, open});
+  }
+  WiFi.scanDelete();
+  std::sort(list.begin(), list.end(), [](const Net& a, const Net& b) { return a.rssi > b.rssi; });
+  String out = "[";
+  for (size_t i = 0; i < list.size() && i < 30; i++) {
+    if (i) out += ",";
+    out += "{\"ssid\":\"" + jsonEscape(list[i].ssid) + "\",\"rssi\":" + String(list[i].rssi) +
+           ",\"open\":" + (list[i].open ? "true" : "false") + "}";
+  }
+  out += "]";
+  lock();
+  wifiListJson = out;
+  unlock();
+}
+
+static void updateLed() {
+  if (LED_PIN < 0) return;
+  bool on;
+  if (net == NET_ONLINE && WiFi.status() == WL_CONNECTED) on = false;
+  else if (net == NET_CONNECTING) on = (millis() / 150) % 2;
+  else on = (millis() / 1000) % 2;
+  digitalWrite(LED_PIN, on ? HIGH : LOW);
+}
+
+static void checkResetButton() {
+  static unsigned long pressedAt = 0;
+  if (digitalRead(RESET_PIN) == LOW) {
+    if (!pressedAt) pressedAt = millis();
+    else if (millis() - pressedAt > 5000) forgetWifi();
+  } else {
+    pressedAt = 0;
+  }
+}
+
+// ---------- web handlers: control page ----------
+static void sendPage(AsyncWebServerRequest* req, const char* html) {
+  AsyncWebServerResponse* res = req->beginResponse(200, "text/html", (const uint8_t*)html, strlen(html));
   res->addHeader("Cache-Control", "no-cache");
   req->send(res);
 }
 
+static void handleRoot(AsyncWebServerRequest* req) {
+  sendPage(req, onHotspot(req) ? WIFI_HTML : INDEX_HTML);
+}
+
 static void handleGetConfig(AsyncWebServerRequest* req) {
-  xSemaphoreTake(stateLock, portMAX_DELAY);
+  String wifi = "{\"ssid\":\"" + jsonEscape(WiFi.SSID()) + "\",\"rssi\":" + String(WiFi.RSSI()) +
+                ",\"ip\":\"" + WiFi.localIP().toString() + "\",\"host\":\"" DEVICE_HOSTNAME "\",\"ap\":\"" +
+                jsonEscape(apName) + "\"}";
+  lock();
   String j = "{\"ampIp\":\"";
   j += jsonEscape(ampIp);
   j += "\",\"scanning\":";
@@ -100,8 +330,10 @@ static void handleGetConfig(AsyncWebServerRequest* req) {
   j += devicesJson;
   j += ",\"ui\":";
   j += uiJson;
+  j += ",\"wifi\":";
+  j += wifi;
   j += "}";
-  xSemaphoreGive(stateLock);
+  unlock();
   AsyncWebServerResponse* res = req->beginResponse(200, "application/json", j);
   res->addHeader("Cache-Control", "no-store");
   req->send(res);
@@ -115,20 +347,71 @@ static void handlePostConfig(AsyncWebServerRequest* req) {
   if (ip.length() && !validHost(ip)) { req->send(400, "text/plain", "Invalid amplifier address"); return; }
   if (!ui.startsWith("{") || !ui.endsWith("}") || ui.length() > 3500) { req->send(400, "text/plain", "Invalid settings"); return; }
 
-  xSemaphoreTake(stateLock, portMAX_DELAY);
+  lock();
   ampIp = ip;
   uiJson = ui;
   prefs.putString("ip", ampIp);
   prefs.putString("ui", uiJson);
-  xSemaphoreGive(stateLock);
+  unlock();
   Serial.printf("Settings saved. Amplifier: %s\n", ampIp.length() ? ampIp.c_str() : "(automatic)");
   req->send(200, "application/json", "{\"ok\":true}");
 }
 
-static void handleScan(AsyncWebServerRequest* req) {
+static void handleAmpScan(AsyncWebServerRequest* req) {
   scanning = true;
   scanRequested = true;
   req->send(202, "application/json", "{\"ok\":true}");
+}
+
+static void handleForget(AsyncWebServerRequest* req) {
+  forgetRequested = true;
+  forgetAt = millis() + 800;   // let the reply get out first
+  req->send(200, "application/json", "{\"ok\":true,\"ap\":\"" + jsonEscape(apName) + "\"}");
+}
+
+// ---------- web handlers: setup hotspot ----------
+static void handleWifiScan(AsyncWebServerRequest* req) {
+  if (req->hasParam("refresh")) wifiScanRequested = true;
+  lock();
+  String j = "{\"scanning\":";
+  j += (wifiScanning || wifiScanRequested) ? "true" : "false";
+  j += ",\"networks\":";
+  j += wifiListJson;
+  j += "}";
+  unlock();
+  AsyncWebServerResponse* res = req->beginResponse(200, "application/json", j);
+  res->addHeader("Cache-Control", "no-store");
+  req->send(res);
+}
+
+static void handleWifiSave(AsyncWebServerRequest* req) {
+  if (!onHotspot(req)) { req->send(403, "text/plain", "Only available on the setup hotspot"); return; }
+  String ssid = req->hasParam("ssid", true) ? req->getParam("ssid", true)->value() : "";
+  String pass = req->hasParam("pass", true) ? req->getParam("pass", true)->value() : "";
+  if (!ssid.length() || ssid.length() > 32 || pass.length() > 64 || (pass.length() && pass.length() < 8)) {
+    req->send(400, "text/plain", "Check the network name, and that the password is 8 to 64 characters.");
+    return;
+  }
+  lock();
+  pendingSsid = ssid;
+  pendingPass = pass;
+  portalState = "connecting";
+  portalSsid = ssid;
+  portalMsg = "";
+  unlock();
+  pendingTry = true;
+  req->send(202, "application/json", "{\"ok\":true}");
+}
+
+static void handleWifiStatus(AsyncWebServerRequest* req) {
+  lock();
+  String j = "{\"state\":\"" + portalState + "\",\"ssid\":\"" + jsonEscape(portalSsid) +
+             "\",\"message\":\"" + jsonEscape(portalMsg) + "\",\"host\":\"" DEVICE_HOSTNAME "\",\"ap\":\"" +
+             jsonEscape(apName) + "\",\"saved\":\"" + jsonEscape(savedSsid) + "\"}";
+  unlock();
+  AsyncWebServerResponse* res = req->beginResponse(200, "application/json", j);
+  res->addHeader("Cache-Control", "no-store");
+  req->send(res);
 }
 
 // ---------- setup / loop ----------
@@ -137,34 +420,45 @@ void setup() {
   delay(200);
   Serial.println("\nPowerZone Zone Control");
 
+  if (LED_PIN >= 0) pinMode(LED_PIN, OUTPUT);
+  pinMode(RESET_PIN, INPUT_PULLUP);
+
   stateLock = xSemaphoreCreateMutex();
   prefs.begin("pzc", false);
   ampIp = prefs.getString("ip", "");
   uiJson = prefs.getString("ui", "{}");
   if (!uiJson.startsWith("{")) uiJson = "{}";
 
-  WiFi.mode(WIFI_STA);
+  wifiPrefs.begin("wifi", false);
+  savedSsid = wifiPrefs.getString("ssid", "");
+  savedPass = wifiPrefs.getString("pass", "");
+
+  uint8_t mac[6];
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  char buf[32];
+  snprintf(buf, sizeof buf, "%s%02X%02X", AP_PREFIX, mac[4], mac[5]);
+  apName = buf;
+
+  WiFi.persistent(false);         // credentials live only in our own NVS namespace
   WiFi.setHostname(DEVICE_HOSTNAME);
-  WiFi.setSleep(false);          // faster replies
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);           // faster replies
   WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
-  Serial.printf("Connecting to %s", WIFI_SSID);
-  for (int i = 0; i < 60 && WiFi.status() != WL_CONNECTED; i++) { delay(500); Serial.print("."); }
-  Serial.println();
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.printf("Connected. Open http://%s/ or http://%s.local/\n",
-                  WiFi.localIP().toString().c_str(), DEVICE_HOSTNAME);
-  } else {
-    Serial.println("Wi-Fi not connected yet; will keep trying.");
-  }
+  WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info) {
+    if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+      lastReason = info.wifi_sta_disconnected.reason;
+      discCount = discCount + 1;
+    }
+  });
 
-  if (MDNS.begin(DEVICE_HOSTNAME)) MDNS.addService("http", "tcp", 80);
-  else Serial.println("mDNS failed to start");
-
-  server.on("/", HTTP_GET, handleIndex);
+  server.on("/", HTTP_GET, handleRoot);
   server.on("/api/config", HTTP_GET, handleGetConfig);
   server.on("/api/config", HTTP_POST, handlePostConfig);
-  server.on("/api/scan", HTTP_POST, handleScan);
+  server.on("/api/scan", HTTP_POST, handleAmpScan);
+  server.on("/api/wifi/forget", HTTP_POST, handleForget);
+  server.on("/wifi/scan", HTTP_GET, handleWifiScan);
+  server.on("/wifi/save", HTTP_POST, handleWifiSave);
+  server.on("/wifi/status", HTTP_GET, handleWifiStatus);
   // Lets "Add to Home Screen" open the page full-screen in landscape
   server.on("/manifest.json", HTTP_GET, [](AsyncWebServerRequest* r) {
     r->send(200, "application/manifest+json",
@@ -173,21 +467,68 @@ void setup() {
             "\"background_color\":\"#111315\",\"theme_color\":\"#111315\"}");
   });
   server.on("/favicon.ico", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(204); });
-  server.onNotFound([](AsyncWebServerRequest* r) { r->redirect("/"); });
+  // Phones probe addresses like /generate_204 or /hotspot-detect.html to detect a
+  // captive portal; redirecting them to the setup page makes it pop up by itself.
+  server.onNotFound([](AsyncWebServerRequest* r) {
+    if (onHotspot(r)) {
+      String url = "http://" + WiFi.softAPIP().toString() + "/";
+      r->redirect(url.c_str());
+    } else {
+      r->redirect("/");
+    }
+  });
   server.begin();
+
+  if (savedSsid.length()) beginAttempt(savedSsid, savedPass, false);
+  else { Serial.println("No Wi-Fi network saved yet"); startAP(); }
 }
 
 void loop() {
-  if (scanRequested && WiFi.status() == WL_CONNECTED) {
-    scanRequested = false;
-    doScan();
+  if (apOn) dns.processNextRequest();
+
+  if (pendingTry) {
+    pendingTry = false;
+    lock();
+    String s = pendingSsid, p = pendingPass;
+    unlock();
+    beginAttempt(s, p, true);
   }
-  if (millis() - lastWifiCheck > 10000) {
-    lastWifiCheck = millis();
-    if (WiFi.status() != WL_CONNECTED) {
-      Serial.println("Wi-Fi lost, reconnecting...");
-      WiFi.reconnect();
+
+  switch (net) {
+    case NET_CONNECTING: {
+      if (WiFi.status() == WL_CONNECTED) { onConnected(); break; }
+      uint8_t r = lastReason;
+      bool definite = discCount >= 2 && (r == 2 || r == 15 || r == 201 || r == 202 || r == 204 || r == 210 || r == 211);
+      if (definite || millis() - tryStart > CONNECT_TIMEOUT_MS) onConnectFailed();
+      break;
     }
+    case NET_ONLINE:
+      if (WiFi.status() != WL_CONNECTED) {
+        if (!offlineSince) { offlineSince = millis(); Serial.println("Wi-Fi lost, reconnecting..."); }
+        if (!apOn && millis() - offlineSince > LOST_TO_PORTAL_MS) startAP();
+      } else {
+        if (offlineSince) { offlineSince = 0; onlineSince = millis(); startMdns(); Serial.println("Wi-Fi back"); }
+        if (apOn && millis() - onlineSince > AP_LINGER_MS &&
+            (WiFi.softAPgetStationNum() == 0 || millis() - onlineSince > AP_MAX_LINGER_MS)) stopAP();
+      }
+      break;
+    case NET_IDLE:   // hotspot open; keep trying the saved network when no one is using the hotspot
+      if (savedSsid.length() && millis() - lastRetry > RETRY_SAVED_MS && WiFi.softAPgetStationNum() == 0)
+        beginAttempt(savedSsid, savedPass, false);
+      break;
   }
-  delay(20);
+
+  if (net == NET_ONLINE && scanRequested && WiFi.status() == WL_CONNECTED) {
+    scanRequested = false;
+    doAmpScan();
+  } else if (net != NET_ONLINE && scanRequested) {
+    scanRequested = false;
+    lock(); scanning = false; unlock();
+  }
+
+  runWifiScan();
+  updateLed();
+  checkResetButton();
+  if (forgetRequested && (long)(millis() - forgetAt) > 0) forgetWifi();
+  delay(10);
 }

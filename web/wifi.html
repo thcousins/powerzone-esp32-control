@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111315">
+<title>Zone Control Wi‑Fi setup</title>
+<style>
+:root{--bg:#111315;--card:#1b1e21;--card2:#23272b;--line:#2c3137;--text:#e9ecef;--muted:#8a939b;--accent:#6f5fe0;--ok:#3ccf7a;--danger:#ff6b6b}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+main{max-width:480px;margin:0 auto;padding:24px 16px 40px}
+h1{font-size:24px;margin:0 0 6px}
+h2{font-size:15px;margin:0;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.sub{color:var(--muted);margin:0 0 20px}
+.head{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+.link{background:none;border:0;color:#a99bff;font-weight:600;padding:8px 0;cursor:pointer}
+.list{display:flex;flex-direction:column;gap:6px}
+.item{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);text-align:left;cursor:pointer}
+.item:active{background:var(--card2)}
+.item .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.other{margin-top:6px;color:var(--muted);font-weight:600}
+.bars{display:flex;align-items:flex-end;gap:2px;height:16px;flex:none}
+.bars i{display:block;width:4px;border-radius:1px;background:#3a4047}
+.bars i:nth-child(1){height:25%}.bars i:nth-child(2){height:50%}.bars i:nth-child(3){height:75%}.bars i:nth-child(4){height:100%}
+.bars i.on{background:var(--text)}
+.lock{flex:none;width:14px;height:14px;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+label{display:block;font-weight:600;margin-bottom:14px}
+input{display:block;width:100%;height:48px;margin-top:6px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card2);font-size:16px}
+.pw{display:flex;gap:8px;align-items:flex-end}.pw input{flex:1}
+.pw button{flex:none;height:48px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card2);cursor:pointer}
+.row{display:flex;gap:10px;justify-content:flex-end;margin-top:4px}
+.btn{height:48px;padding:0 20px;border-radius:10px;border:0;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+.btn.ghost{background:var(--card2);border:1px solid var(--line);color:var(--text)}
+.btn:disabled{opacity:.5}
+.muted{color:var(--muted)}
+.result h3{margin:0 0 8px;font-size:18px}
+.result p{margin:6px 0}
+.result.ok{border-color:#235c3a}.result.ok h3{color:var(--ok)}
+.result.bad{border-color:#6b2a2a}.result.bad h3{color:var(--danger)}
+.addr{display:block;margin:8px 0;padding:10px 12px;border-radius:10px;background:var(--card2);font-family:ui-monospace,Menlo,monospace;font-size:17px;-webkit-user-select:all;user-select:all;word-break:break-all}
+.spin{display:inline-block;width:16px;height:16px;margin-right:8px;vertical-align:-3px;border:2px solid #555;border-top-color:var(--text);border-radius:50%;animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+.foot{color:var(--muted);font-size:13px;margin-top:24px;text-align:center}
+</style>
+</head>
+<body>
+<main>
+  <h1>Zone Control</h1>
+  <p class="sub">Choose the Wi‑Fi network for this controller. It must be the same network as the amplifier. The password is stored only on the controller.</p>
+
+  <div id="result" class="card result" hidden></div>
+
+  <section id="pick">
+    <div class="head"><h2>Networks</h2><button id="rescan" class="link" type="button">Search again</button></div>
+    <div id="list" class="list"><p class="muted"><span class="spin"></span>Searching…</p></div>
+    <button id="other" class="item other" type="button">Other network…</button>
+  </section>
+
+  <form id="form" class="card" hidden autocomplete="off">
+    <label>Network name
+      <input id="ssid" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false">
+    </label>
+    <label id="pwRow">Password
+      <span class="pw"><input id="pass" type="password" maxlength="64" autocapitalize="none" autocorrect="off" spellcheck="false"><button id="show" type="button">Show</button></span>
+    </label>
+    <div class="row"><button id="back" class="btn ghost" type="button">Back</button><button id="go" class="btn" type="submit">Connect</button></div>
+  </form>
+
+  <p class="foot" id="foot"></p>
+</main>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LOCK = '<svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-label="Password protected"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+let nets = [], info = {}, scanTimer = null, pollTimer = null;
+
+const bars = r => r > -60 ? 4 : r > -67 ? 3 : r > -75 ? 2 : 1;
+function show(which) {   // 'pick' | 'form' | 'none'
+  $('#pick').hidden = which !== 'pick';
+  $('#form').hidden = which !== 'form';
+}
+function result(kind, html) {
+  const r = $('#result');
+  r.className = 'card result' + (kind ? ' ' + kind : '');
+  r.innerHTML = html; r.hidden = !html;
+}
+
+async function scan(refresh) {
+  clearTimeout(scanTimer);
+  if (refresh) $('#list').innerHTML = '<p class="muted"><span class="spin"></span>Searching…</p>';
+  try {
+    const r = await fetch('/wifi/scan' + (refresh ? '?refresh=1' : ''), {cache: 'no-store'});
+    const j = await r.json();
+    nets = j.networks || [];
+    if (nets.length || !j.scanning) renderList();
+    if (j.scanning) scanTimer = setTimeout(() => scan(false), 1500);
+  } catch (e) {
+    scanTimer = setTimeout(() => scan(false), 3000);
+  }
+}
+function renderList() {
+  $('#list').innerHTML = nets.length ? nets.map((n, i) => {
+    const b = bars(n.rssi);
+    return `<button class="item" type="button" data-i="${i}">
+      <span class="name">${esc(n.ssid)}</span>${n.open ? '' : LOCK}
+      <span class="bars" aria-label="Signal ${b} of 4">${[1,2,3,4].map(k => `<i class="${k <= b ? 'on' : ''}"></i>`).join('')}</span></button>`;
+  }).join('') : '<p class="muted">No networks found. Only 2.4 GHz networks are visible to the controller.</p>';
+}
+$('#list').onclick = e => {
+  const b = e.target.closest('.item'); if (!b) return;
+  const n = nets[+b.dataset.i];
+  openForm(n.ssid, n.open);
+};
+$('#other').onclick = () => openForm('', false);
+$('#rescan').onclick = () => scan(true);
+$('#back').onclick = () => { show('pick'); };
+$('#show').onclick = () => {
+  const p = $('#pass'); p.type = p.type === 'password' ? 'text' : 'password';
+  $('#show').textContent = p.type === 'password' ? 'Show' : 'Hide';
+};
+function openForm(ssid, open) {
+  result('', '');
+  $('#ssid').value = ssid; $('#ssid').readOnly = !!ssid;
+  $('#pass').value = ''; $('#pwRow').hidden = open;
+  show('form');
+  (ssid ? (open ? $('#go') : $('#pass')) : $('#ssid')).focus();
+}
+
+$('#form').onsubmit = async e => {
+  e.preventDefault();
+  const ssid = $('#ssid').value.trim(), pass = $('#pwRow').hidden ? '' : $('#pass').value;
+  if (!ssid) return $('#ssid').focus();
+  if (pass && (pass.length < 8 || pass.length > 64)) { result('bad', '<h3>Check the password</h3><p>Wi‑Fi passwords are 8 to 64 characters.</p>'); return; }
+  $('#go').disabled = true;
+  try {
+    const r = await fetch('/wifi/save', {method: 'POST', body: new URLSearchParams({ssid, pass})});
+    if (!r.ok) throw new Error(await r.text());
+  } catch (err) {
+    $('#go').disabled = false;
+    result('bad', `<h3>Couldn't start</h3><p>${esc(err.message)}</p>`);
+    return;
+  }
+  $('#go').disabled = false;
+  show('none');
+  result('', `<p><span class="spin"></span>Connecting to <b>${esc(ssid)}</b>…</p>`);
+  poll(0, 0);
+};
+
+/* After a successful connection the controller's hotspot may move to the router's
+   Wi-Fi channel, which can briefly disconnect this phone. Repeated failures to reach
+   the controller therefore usually mean success. */
+async function poll(n, misses) {
+  clearTimeout(pollTimer);
+  let s;
+  try { s = await (await fetch('/wifi/status', {cache: 'no-store'})).json(); info = s; misses = 0; }
+  catch (e) {
+    if (++misses >= 4) {
+      result('', `<h3>Lost contact with the controller</h3>
+        <p>That usually means it has joined the network. Rejoin your usual Wi‑Fi and open:</p>
+        <span class="addr">http://${esc(info.host || 'zonecontrol')}.local</span>
+        <p class="muted">If it isn't there after a minute, rejoin <b>${esc(info.ap || 'the ZoneControl hotspot')}</b> and try again.</p>`);
+      return;
+    }
+    pollTimer = setTimeout(() => poll(n + 1, misses), 1500);
+    return;
+  }
+  if (s.state === 'connecting' && n < 40) { pollTimer = setTimeout(() => poll(n + 1, misses), 1000); return; }
+  showState(s);
+}
+function showState(s) {
+  $('#foot').textContent = s.ap ? `This controller: ${s.ap}` : '';
+  if (s.state === 'connected') {
+    show('none');
+    result('ok', `<h3>Connected to ${esc(s.ssid)}</h3>
+      <p>Now rejoin your usual Wi‑Fi network and open either of these in your browser:</p>
+      <span class="addr">http://${esc(s.host)}.local</span>
+      <span class="addr">http://${esc(s.message)}</span>
+      <p class="muted">Tip: add the page to your home screen. This hotspot will close by itself shortly.</p>
+      <p><button class="link" type="button" id="again">Choose a different network</button></p>`);
+    $('#again').onclick = () => { result('', ''); show('pick'); scan(true); };
+  } else if (s.state === 'failed') {
+    result('bad', `<h3>Couldn't connect to ${esc(s.ssid)}</h3><p>${esc(s.message)}</p><p class="muted">Check the password and try again.</p>`);
+    show('pick'); scan(true);
+  } else if (s.state === 'connecting') {
+    result('', `<p>Still trying to connect to <b>${esc(s.ssid)}</b>. Check the password and try again if nothing happens.</p>`);
+    show('pick'); scan(false);
+  } else {
+    result(s.saved ? 'bad' : '', s.saved ? `<h3>Can't reach ${esc(s.saved)}</h3><p>The controller couldn't join its saved network, so it opened this hotspot. It keeps retrying in the background, or you can choose a network below.</p>` : '');
+    show('pick'); scan(false);
+  }
+}
+
+(async () => {
+  try { info = await (await fetch('/wifi/status', {cache: 'no-store'})).json(); } catch (e) {}
+  if (info.state === 'connecting') { show('none'); result('', `<p><span class="spin"></span>Connecting to <b>${esc(info.ssid)}</b>…</p>`); poll(0, 0); }
+  else showState(info);
+})();
+</script>
+</body>
+</html>

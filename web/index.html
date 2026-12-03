@@ -122,6 +122,9 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
 .zt .zc{max-width:110px}
 .zt select{width:100%}
 .muted{color:var(--muted)}
+.check{display:flex;gap:10px;align-items:center;margin:0 0 6px;font-weight:600;cursor:pointer}.check input{width:22px;height:22px;accent-color:#6f5fe0}
+.demotag{flex:none;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--master);background:#23213a;border:1px solid #3a3560;border-radius:6px;padding:3px 7px}
+.wifibox{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 .mrow{display:flex;align-items:center;gap:10px;margin-bottom:8px}
 .mrow>span:first-child{width:14px;color:var(--muted);font-size:13px}
 .scale{position:relative;height:16px;margin:0 19px 0 24px;font-size:11px;color:var(--muted)}
@@ -211,6 +214,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
 <div id="app">
   <header>
     <h1 id="title">Zone Control</h1>
+    <span id="demoTag" class="demotag" hidden title="Demo mode: not controlling a real amplifier">Demo</span>
     <span id="status" class="pill"><span class="dot"></span><span id="statusText">Starting…</span></span>
     <a href="#settings" id="cog" class="icon-btn" aria-label="Settings">⚙</a>
   </header>
@@ -225,6 +229,10 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
       <div id="found" class="found"></div>
       <p class="hint">Leave blank to use the first amplifier found automatically.</p>
       <p class="hint" id="apiNote" hidden>Running without the ESP32, so automatic search isn't available and settings are saved in this browser only.</p>
+    </div>
+    <div class="field">
+      <label class="check"><input type="checkbox" id="demo"> Demo mode</label>
+      <p class="hint">Simulates an 8-zone amplifier so you can try everything without hardware. Only affects this device; nothing is sent to a real amplifier.</p>
     </div>
     <div class="field">
       <label for="ttl">Screen title</label>
@@ -254,6 +262,15 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
       </tbody>
     </table></div>
     <p class="hint"><strong>Recommended: Audio</strong> (wakes when music starts) or <strong>Network only</strong>. Avoid the <strong>Eco</strong> modes: they switch the network off in standby, so this page can't reach the amplifier until it wakes by itself.</p>
+
+    <section id="wifiSec" hidden>
+      <h3>Controller Wi‑Fi</h3>
+      <div class="wifibox">
+        <p class="hint" id="wifiInfo" style="margin:0"></p>
+        <button id="wifiForget" class="btn ghost hold" type="button">Hold to change Wi‑Fi network</button>
+      </div>
+      <p class="hint">The controller restarts as a Wi‑Fi hotspot called <b id="apName">ZoneControl</b>. Join it from a phone and a setup page opens where you can choose the new network. This page stops working until that's done. You can also hold the BOOT button on the board for 5 seconds.</p>
+    </section>
 
     <p class="hint" id="info"></p>
     <div class="row" style="margin-top:16px"><button id="save" class="btn" type="button">Save</button><a href="#" class="btn ghost">Cancel</a></div>
@@ -349,8 +366,120 @@ let inId = 0, inDrag = false, inPend = null, inTmr = null, inLast = 0;
 // master fader: m = 0..1, mm = master mute, base = each zone's own level (dB), pm = mute state before master mute
 let master = {m: 1, mm: false, base: {}, pm: {}}, customOk = true, lastCustom = null, masterTimer = null, saveTimer = null;
 
+/* ---------- demo mode: a simulated 8-zone amplifier that runs inside the page ----------
+   It answers the same text commands as a real amplifier, so the rest of the page
+   can't tell the difference. Turned on per device (Settings, or ?demo=1 in the URL). */
+let demoMode = false, demoUi = {}, demoRegs = null;
+(() => {
+  let ls = null;
+  try { ls = localStorage.getItem('pzdemo'); demoUi = JSON.parse(localStorage.getItem('pzdemoui')) || {}; } catch (_) {}
+  const qs = new URLSearchParams(location.search);
+  demoMode = qs.has('demo') ? qs.get('demo') !== '0' : ls === '1';
+  if (qs.has('demo')) try { localStorage.setItem('pzdemo', demoMode ? '1' : '0'); } catch (_) {}
+})();
+function setDemo(on) {
+  demoMode = on;
+  try { localStorage.setItem('pzdemo', on ? '1' : '0'); } catch (_) {}
+  if (location.search) history.replaceState(null, '', location.pathname + location.hash);
+  regs = {}; zones = []; outs = []; inactive = {}; cached = false; failCount = 0;
+}
+function makeDemoRegs() {
+  const R = {
+    'SYSTEM.DEVICE.MODEL_NAME': 'Demo amplifier (8 zones)', 'SYSTEM.DEVICE.FIRMWARE': 'demo', 'SYSTEM.DEVICE.SERIAL': 'DEMO-0001',
+    'SYSTEM.STATUS.STATE': 'ON', 'SETUP.POWER.POWER_ON': 'AUDIO', 'SETUP.POWER.STANDBY_TIME': '1800', 'SETUP.POWER.MUTE_TIME': '300',
+    'SETUP.SYSTEM.CUSTOM1': '', 'ZONE.COUNT': '8', 'OUT.COUNT': '8', 'MIX-1.NAME': 'Background mix', 'MIX-2.NAME': 'Event mix'};
+  [[100, 'Streamer', 1], [101, 'Streamer R', 0], [102, 'TV', 0], [103, 'DJ booth', 0],
+   [200, 'Jukebox', 1], [201, 'Jukebox R', 0], [400, 'Noise generator', 0]].forEach(([id, name, st]) => {
+    R[`IN-${id}.NAME`] = name; R[`IN-${id}.STEREO`] = String(st);
+    R[`IN-${id}.GAIN`] = id === 400 ? '-20.00' : '0.00';
+    if (id < 200) R[`IN-${id}.SENS`] = id === 103 ? '4DBU' : '-10DBV';
+  });
+  const zs = [['Main Bar', -18, 100, '8R', 'Ceiling 6.5in'], ['Lounge', -22, 100, '8R', 'Ceiling 6.5in'],
+    ['Snug', -26, 100, '8R', 'Bookshelf 5in'], ['Restaurant', -24, 500, '8R', 'Pendant 6in'],
+    ['Garden', -28, 200, '70V', 'Outdoor 8in'], ['Function Room', -30, 103, '8R', 'Surface 8in'],
+    ['Toilets', -35, 100, '70V', ''], ['Smoking Area', -32, 200, '70V', 'Outdoor 5in']];
+  zs.forEach(([name, gain, src, mode, preset], i) => {
+    const z = LETTERS[i], o = i + 1;
+    Object.assign(R, {
+      [`ZONE-${z}.NAME`]: name, [`ZONE-${z}.STEREO`]: '0', [`ZONE-${z}.GAIN`]: gain.toFixed(2),
+      [`ZONE-${z}.GAIN_MIN`]: '-80.00', [`ZONE-${z}.GAIN_MAX`]: '0.00', [`ZONE-${z}.MUTE`]: '0',
+      [`ZONE-${z}.MUTE_ENABLE`]: '1', [`ZONE-${z}.PRIMARY_SRC`]: String(src), [`ZONE-${z}.GPIO_VC`]: '0',
+      [`OUT-${o}.NAME`]: `Output ${o}`, [`OUT-${o}.SRC`]: z, [`OUT-${o}.SRC_CHANNEL`]: '', [`OUT-${o}.OUTPUT_MODE`]: mode,
+      [`OUT-${o}.PRESET.NAME`]: preset, [`OUT-${o}.PRESET.CUSTOMIZED`]: o === 4 ? '1' : '0'});
+    [100, 102, 103, 200, 400, 500, 501].forEach(s => { R[`ZONE-${z}.SRC-${s}.ENABLED`] = (z === 'G' && s === 103) ? '0' : '1'; });
+  });
+  return R;
+}
+class DemoSocket {
+  constructor() {
+    if (!demoRegs) demoRegs = makeDemoRegs();
+    this.readyState = 0; this.reg = false; this.dyn = null;
+    this.t0 = setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 120);
+  }
+  send(text) {
+    String(text).split('\n').forEach(c => {
+      c = c.trim(); if (!c) return;
+      const out = this.handle(c);
+      setTimeout(() => this.emit(out), 12);
+    });
+  }
+  emit(lines) { if (this.readyState === 1 && this.onmessage && lines.length) this.onmessage({data: lines.join('\n') + '\n'}); }
+  close() { this.readyState = 3; clearTimeout(this.t0); clearInterval(this.dyn); }
+  line(k) { const v = demoRegs[k]; return /NAME|FIRMWARE|SERIAL|CUSTOM/.test(k) ? `+${k} "${v}"` : `+${k} ${v}`; }
+  handle(c) {
+    const R = demoRegs, m = c.match(/^(\S+)\s*(\S*)\s*(.*)$/), verb = m[1].toUpperCase(), key = m[2], val = m[3];
+    const err = e => [`#${c}|${e}`], ok = k => (this.reg && k ? [this.line(k)] : []).concat('*' + c);
+    if (verb === 'GET') {
+      const re = new RegExp('^' + key.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^.]*') + '$');
+      const ks = Object.keys(R).filter(k => re.test(k));
+      return ks.length ? ks.map(k => this.line(k)).concat('*' + c) : err('E107: Unknown parameter');
+    }
+    if (verb === 'SET') {
+      if (!(key in R)) return err('E107: Unknown parameter');
+      let v = val.replace(/^"(.*)"$/, '$1');
+      if (/\.GAIN$/.test(key)) {
+        v = parseFloat(v); if (!isFinite(v)) return err('E104: Invalid value');
+        v = (key.startsWith('ZONE-') ? clamp(v, -80, 0) : clamp(v, -48, 15)).toFixed(2);
+      }
+      if (/^ZONE-.\.PRIMARY_SRC$/.test(key) && R[key.replace('PRIMARY_SRC', `SRC-${v}.ENABLED`)] === '0') return err('E130: Source is disabled');
+      R[key] = v;
+      return ok(key);
+    }
+    if (verb === 'SUBSCRIBE' || verb === 'UNSUBSCRIBE') {
+      const on = verb === 'SUBSCRIBE';
+      if (key === 'REG' || !key) this.reg = on;
+      if (key === 'DYN' || !key) {
+        clearInterval(this.dyn); this.dyn = null;
+        if (on) this.dyn = setInterval(() => this.emit(this.levels()), 1000 / clamp(parseFloat(val) || 10, 1, 30));
+      }
+      return ['*' + c];
+    }
+    if (verb === 'POWER_ON' || verb === 'POWER_OFF') { R['SYSTEM.STATUS.STATE'] = verb === 'POWER_ON' ? 'ON' : 'STANDBY'; return ok('SYSTEM.STATUS.STATE'); }
+    return err('E101: Command not recognised');
+  }
+  levels() {   // made-up but plausible music levels
+    const R = demoRegs, t = performance.now() / 1000, on = R['SYSTEM.STATUS.STATE'] === 'ON', L = [], lv = {};
+    const wave = (base, ph, sw = 6) => base + sw * Math.sin(t * 2.1 + ph) + 3 * Math.sin(t * 7.3 + ph * 2) + (Math.random() - 0.5) * 4;
+    const raw = {100: wave(-14, 0), 101: wave(-15, 0.7), 102: t % 9 < 0.5 ? 1.5 : wave(-24, 2, 8),
+      103: t % 20 < 7 ? wave(-20, 3, 10) : -144, 200: wave(-18, 4), 201: wave(-18.5, 4.6), 400: -144};
+    for (const id in raw) {
+      const db = !on || raw[id] < -100 ? -144 : Math.min(3, raw[id] + (parseFloat(R[`IN-${id}.GAIN`]) || 0));
+      lv[id] = db;
+      L.push(`+IN-${id}.DYN.SIGNAL ${db.toFixed(2)}`, `+IN-${id}.DYN.CLIP ${db > 0 ? 1 : 0}`);
+    }
+    const srcLv = s => s >= 500 ? Math.max(lv[100], lv[200]) - 3 : R[`IN-${s}.STEREO`] === '1' ? Math.max(lv[s], lv[s + 1]) : lv[s] ?? -144;
+    for (let i = 0; i < 8; i++) {
+      const z = LETTERS[i], g = parseFloat(R[`ZONE-${z}.GAIN`]);
+      let db = srcLv(+R[`ZONE-${z}.PRIMARY_SRC`]);
+      db = !on || R[`ZONE-${z}.MUTE`] === '1' || db < -100 || g <= -80 ? -144 : Math.min(3, db + (g + 20) * 0.7 + 6);
+      L.push(`+ZONE-${z}.DYN.SIGNAL ${db.toFixed(2)}`);
+    }
+    return L;
+  }
+}
+
 /* ---------- settings storage (on the ESP32) ---------- */
-function U() { if (!cfg.ui || typeof cfg.ui !== 'object') cfg.ui = {}; return cfg.ui; }
+function U() { if (demoMode) return demoUi; if (!cfg.ui || typeof cfg.ui !== 'object') cfg.ui = {}; return cfg.ui; }
 function Z(z) { const u = U(); u.zones = u.zones || {}; return u.zones[z] = u.zones[z] || {}; }
 function I(id) { const u = U(); u.inputs = u.inputs || {}; return u.inputs[id] = u.inputs[id] || {}; }
 const inHidden = id => { const v = U().inputs && U().inputs[id] && U().inputs[id].hide; return v == null ? id === 400 : !!v; };
@@ -370,6 +499,7 @@ async function refreshDevices() {
   try { const r = await fetch('api/config', {cache: 'no-store'}); const c = await r.json(); cfg.devices = c.devices || []; cfg.scanning = !!c.scanning; } catch (_) {}
 }
 async function saveCfg() {
+  if (demoMode) { try { localStorage.setItem('pzdemoui', JSON.stringify(demoUi)); } catch (_) {} return; }
   if (api) {
     const body = new URLSearchParams({ampIp: cfg.ampIp || '', ui: JSON.stringify(U())});
     const r = await fetch('api/config', {method: 'POST', body});
@@ -436,13 +566,13 @@ function connect() {
   const my = ++gen;
   if (ws) { ws.onclose = ws.onmessage = ws.onopen = null; try { ws.close(); } catch (_) {} }
   ws = null; wsOpen = false; ready = false; dynOn = false; dropQueue(); resetMeters();
-  ampIp = (cfg.ampIp || (cfg.devices && cfg.devices[0] && cfg.devices[0].ip) || '').trim();
+  ampIp = demoMode ? 'demo' : (cfg.ampIp || (cfg.devices && cfg.devices[0] && cfg.devices[0].ip) || '').trim();
   if (!ampIp) { status('No amplifier set', 'bad'); render(); return; }
   if (!zones.length) loadSnapshot(); else cached = true;   // keep showing what we last knew
-  status(failCount > 1 ? "Can't reach amp, retrying…" : 'Connecting to ' + ampIp + '…', failCount > 1 ? 'bad' : '');
+  status(failCount > 1 ? "Can't reach amp, retrying…" : demoMode ? 'Starting demo…' : 'Connecting to ' + ampIp + '…', failCount > 1 ? 'bad' : '');
   render();
   let s;
-  try { s = new WebSocket('ws://' + ampIp + '/ws'); } catch (e) { status('Invalid address', 'bad'); return; }
+  try { s = demoMode ? new DemoSocket() : new WebSocket('ws://' + ampIp + '/ws'); } catch (e) { status('Invalid address', 'bad'); return; }
   ws = s;
   let opened = false;
   s.onopen = () => { if (my !== gen) return; opened = true; failCount = 0; wsOpen = true; status('Loading…'); load(my); };
@@ -526,6 +656,7 @@ setInterval(() => { if (ready && !inflight.length && !queue.length) cmd('GET SYS
 /* ---------- last-known screen, shown at once while the amp reloads ---------- */
 let cached = false, snapTimer = null;
 function saveSnapshot() {
+  if (demoMode) return;
   clearTimeout(snapTimer);
   snapTimer = setTimeout(() => {
     if (!ready) return;
@@ -534,6 +665,7 @@ function saveSnapshot() {
 }
 function loadSnapshot() {
   cached = false;
+  if (demoMode) return;
   try {
     const s = JSON.parse(localStorage.getItem('pzsnap'));
     if (s && s.ip === ampIp && s.regs) {
@@ -769,6 +901,7 @@ function render() {
   document.body.dataset.view = v;
   const title = U().title || 'Zone Control';
   document.title = title; $('#title').textContent = title;
+  $('#demoTag').hidden = !demoMode;
   $('#main').hidden = $('#inputs').hidden = v !== 'main';
   $('#settingsView').hidden = v !== 'settings';
   $('#inputView').hidden = v !== 'input';
@@ -832,7 +965,7 @@ function renderMain() {
   renderInputs();
   box.classList.toggle('offline', !ready);
   if (!ready && !(cached && zones.length)) {
-    box.innerHTML = `<p class="empty">${!ampIp ? 'No amplifier set. Open settings (⚙) to add one.'
+    box.innerHTML = `<p class="empty">${!ampIp ? 'No amplifier set. Open settings (⚙) to add one, or turn on demo mode to try it out.'
       : failCount > 1 ? UNREACHABLE : 'Connecting to the amplifier…'}</p>`;
     return;
   }
@@ -1075,8 +1208,28 @@ function renderSettings() {
   $('#ip').placeholder = d[0] ? 'Automatic: ' + d[0].ip : 'e.g. 192.168.1.50';
   $('#ttl').value = U().title || '';
   $('#scan').hidden = !api; $('#apiNote').hidden = api;
-  renderFound(); renderSettingsAmp();
+  $('#demo').checked = demoMode;
+  $('#ip').disabled = $('#scan').disabled = demoMode;
+  renderFound(); renderSettingsAmp(); renderWifi();
 }
+function renderWifi() {
+  const w = cfg.wifi;
+  $('#wifiSec').hidden = !api || !w;
+  if (!w) return;
+  const sig = w.rssi > -60 ? 'strong' : w.rssi > -70 ? 'good' : w.rssi > -80 ? 'weak' : 'very weak';
+  $('#wifiInfo').textContent = w.ssid ? `Connected to ${w.ssid} (${sig} signal) · ${w.ip} · http://${w.host}.local` : 'Not connected.';
+  $('#apName').textContent = w.ap || 'ZoneControl';
+}
+holdable($('#wifiForget'), async () => {
+  try { await fetch('api/wifi/forget', {method: 'POST'}); } catch (_) {}
+  toast(`Restarting as Wi‑Fi hotspot ${(cfg.wifi && cfg.wifi.ap) || 'ZoneControl'}. Join it from a phone to choose the new network.`);
+});
+$('#demo').onchange = e => {
+  setDemo(e.target.checked);
+  toast(demoMode ? 'Demo mode on: simulated 8-zone amplifier' : 'Demo mode off');
+  location.hash = '';
+  connect();
+};
 function renderSettingsAmp() {
   $('#zoneRows').innerHTML = zones.map(z => {
     const act = isActive(z), c = Z(z);
@@ -1166,12 +1319,12 @@ document.addEventListener('visibilitychange', () => {
 
 (async () => {
   await loadCfg();
-  if (api && !cfg.ampIp && !(cfg.devices || []).length) {   // nothing known yet: give the ESP32 a moment to search
+  if (!demoMode && api && !cfg.ampIp && !(cfg.devices || []).length) {   // nothing known yet: give the ESP32 a moment to search
     status('Searching for amplifiers…');
     try { await fetch('api/scan', {method: 'POST'}); } catch (_) {}
     for (let i = 0; i < 6; i++) { await sleep(1000); await refreshDevices(); if (!cfg.scanning) break; }
   }
-  if (!cfg.ampIp && !(cfg.devices || []).length) location.hash = '#settings';
+  if (!demoMode && !cfg.ampIp && !(cfg.devices || []).length) location.hash = '#settings';
   render();
   connect();
 })();
