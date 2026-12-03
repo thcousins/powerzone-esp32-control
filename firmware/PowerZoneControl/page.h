@@ -60,7 +60,8 @@ main{overflow:auto;padding:12px 16px;touch-action:pan-y}   /* sideways scrolling
 .fwrap{flex:1;min-height:50px;display:flex;justify-content:center;gap:4px;margin:calc(var(--th)/2) 0}
 .vroute{display:flex;gap:3px;writing-mode:vertical-rl;transform:rotate(180deg);font-size:10px;line-height:1.4;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);overflow:hidden;padding:0 2px}
 .vroute span{display:block;white-space:nowrap}
-.fader{position:relative;width:76px;flex:none;touch-action:none;cursor:pointer;--tw:40px}
+.fader{position:relative;width:76px;flex:none;touch-action:none;cursor:default;--tw:40px}
+
 .fader .meter{position:absolute;left:50%;top:0;bottom:0;width:10px;margin-left:-5px}
 .mk{position:absolute;left:calc(50% + var(--tw) / 2 + 6px);transform:translateY(50%);font-size:9px;line-height:1;color:#5d656d;font-variant-numeric:tabular-nums;pointer-events:none}
 .mk::before{content:"";position:absolute;left:-6px;top:50%;width:4px;height:1px;background:#4d555d}
@@ -1044,30 +1045,38 @@ function updateZone(z) {
 }
 
 // marks(): fader positions (0..1) that give a haptic tick when the fader passes them
+// Only the knob moves a fader: a touch above or below it is ignored, and the knob
+// follows the finger from where it was grabbed (no jump on touch).
+const KNOB_SLOP = 10;   // px of extra grab area above and below the knob
 function bindFader(f, onPos, onStart, onEnd, marks) {
-  let id = null, lastP = null;
+  let id = null, lastP = null, grabOff = 0, moved = false;
   const move = e => {
     const r = f.getBoundingClientRect();
-    const p = clamp(1 - (e.clientY - r.top) / r.height, 0, 1);
+    const p = clamp(1 - (e.clientY - grabOff - r.top) / r.height, 0, 1);
     if (lastP !== null && p !== lastP && marks && marks().some(m => (lastP < m && p >= m) || (lastP > m && p <= m))) haptic('tick');
     lastP = p;
     onPos(p);
   };
   f.addEventListener('pointerdown', e => {
     if (id !== null) return;
+    const t = $('.thumb', f).getBoundingClientRect();
+    if (e.clientY < t.top - KNOB_SLOP || e.clientY > t.bottom + KNOB_SLOP) return;   // not on the knob
     id = e.pointerId; f.setPointerCapture(id); f.classList.add('active');
-    haptic('tick'); lastP = null;
-    onStart && onStart(); move(e);
+    grabOff = e.clientY - (t.top + t.height / 2);
+    haptic('tick'); lastP = null; moved = false;
+    const r = f.getBoundingClientRect();
+    lastP = clamp(1 - (e.clientY - grabOff - r.top) / r.height, 0, 1);
+    onStart && onStart();
   });
-  f.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
-  const end = e => { if (e.pointerId !== id) return; id = null; f.classList.remove('active'); onEnd && onEnd(); };
+  f.addEventListener('pointermove', e => { if (e.pointerId === id) { moved = true; move(e); } });
+  const end = e => { if (e.pointerId !== id) return; id = null; f.classList.remove('active'); onEnd && onEnd(moved); };
   f.addEventListener('pointerup', end); f.addEventListener('pointercancel', end);
 }
 function bindMaster() {
   const el = card('M');
   bindFader($('.fader', el), p => setMaster(p),
     () => { drag.M = true; reconcileBases(); },
-    () => { drag.M = false; setMaster(master.m, true); saveMaster(); },
+    moved => { drag.M = false; if (moved) { setMaster(master.m, true); saveMaster(); } },
     () => [0, 0.25, 0.5, 0.75, 1]);
   holdable($('.mute', el), toggleMasterMute);
   $('.allbtn', el).onclick = openModal;
@@ -1076,7 +1085,7 @@ function bindZone(z) {
   const el = card(z);
   bindFader($('.fader', el), p => setGain(z, toDb(p, range(z))),
     () => { drag[z] = true; },
-    () => { drag[z] = false; flush(z); master.base[z] = baseFromActual(z, parseFloat(regs[`ZONE-${z}.GAIN`])); saveMaster(); },
+    moved => { drag[z] = false; if (moved) { flush(z); master.base[z] = baseFromActual(z, parseFloat(regs[`ZONE-${z}.GAIN`])); saveMaster(); } },
     () => { const rg = range(z); return [0, 1].concat(ZONE_MARKS.filter(d => d < rg[1] && d > rg[0]).map(d => toPos(d, rg))); });
   const mb = $('.mute', el);
   if (mb) holdable(mb, () => setMute(z, regs[`ZONE-${z}.MUTE`] !== '1'));
