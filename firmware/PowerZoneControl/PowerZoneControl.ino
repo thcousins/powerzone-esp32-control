@@ -308,7 +308,17 @@ static void checkResetButton() {
 
 // ---------- web handlers: control page ----------
 static void sendPage(AsyncWebServerRequest* req, const char* html) {
-  AsyncWebServerResponse* res = req->beginResponse(200, "text/html", (const uint8_t*)html, strlen(html));
+  // Sent in pieces with a "filler" callback: this works with both the current
+  // ESP32Async library and older ESPAsyncWebServer versions.
+  const size_t total = strlen(html);
+  AsyncWebServerResponse* res = req->beginResponse(String("text/html"), total,
+      [html, total](uint8_t* buf, size_t maxLen, size_t index) -> size_t {
+        if (index >= total) return 0;
+        size_t n = total - index;
+        if (n > maxLen) n = maxLen;
+        memcpy(buf, html + index, n);
+        return n;
+      });
   res->addHeader("Cache-Control", "no-cache");
   req->send(res);
 }
