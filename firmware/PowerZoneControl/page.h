@@ -792,7 +792,7 @@ function range(z) {
   return [lo, hi];
 }
 const toPos = (db, [lo, hi]) => 1 - Math.sqrt(clamp((hi - db) / (hi - lo), 0, 1));
-const toDb = (p, [lo, hi]) => Math.round((hi - (hi - lo) * (1 - p) ** 2) * 2) / 2;
+const toDb = (p, [lo, hi]) => Math.round((hi - (hi - lo) * (1 - p) ** 2) * 10) / 10;   // nearest 0.1 dB, like the amp's own entry box
 function marksHtml(z) {
   const rg = range(z);
   return ZONE_MARKS.filter(d => d <= rg[1] + 0.01 && d >= rg[0])
@@ -843,7 +843,7 @@ function reconcileBases() {
     const a = parseFloat(regs[`ZONE-${z}.GAIN`]);
     if (!isFinite(a)) continue;
     const exp = actualFromBase(z);
-    if (exp == null || Math.abs(exp - a) > 0.6) master.base[z] = baseFromActual(z, a);
+    if (exp == null || Math.abs(exp - a) > 0.15) master.base[z] = baseFromActual(z, a);
   }
 }
 function setMaster(p, now) {
@@ -1108,7 +1108,7 @@ function setMute(z, on) {
 /* Volume: update the screen at once, send to the amp at most ~10 times a second. */
 function setGain(z, db) {
   const [lo, hi] = range(z);
-  db = Math.round(clamp(db, lo, hi) * 2) / 2;
+  db = Math.round(clamp(db, lo, hi) * 10) / 10;
   regs[`ZONE-${z}.GAIN`] = db.toFixed(1);
   lastLocal[z] = Date.now();
   updateZone(z);
