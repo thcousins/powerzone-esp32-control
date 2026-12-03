@@ -16,6 +16,7 @@ static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 :root{--bg:#111315;--card:#1b1e21;--card2:#23272b;--line:#2c3137;--text:#e9ecef;--muted:#8a939b;--faint:#4d555d;--accent:#4fb3ff;--accent2:#2b7fc0;--master:#a99bff;--danger:#ff5a5a;--ok:#3ccf7a;--warn:#f0b43c;--th:30px}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 button,select,input{font:inherit;color:inherit}
 #app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:"head" "main" "wheel" "inputs";position:fixed;inset:0;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
@@ -50,7 +51,7 @@ header h1{font-size:20px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text
 .clip.on{background:var(--danger);box-shadow:0 0 6px var(--danger)}
 
 /* zones */
-main{overflow:auto;padding:12px 16px;touch-action:pan-y}   /* sideways drags are handled in script, so they skip fader knobs and never press Mute */
+main{overflow:auto;padding:12px 16px;touch-action:pan-y}   /* sideways drags are handled in script: only from a card or an empty rail, never from knobs or buttons */
 #zones{display:grid;grid-template-columns:repeat(var(--n,1),minmax(84px,240px));grid-template-rows:minmax(300px,1fr);justify-content:center;gap:10px;height:100%}
 #zones.offline,.inputs.offline{opacity:.4;pointer-events:none}
 .empty{color:var(--muted);text-align:center;padding:40px 16px;grid-column:1/-1;align-self:start;max-width:420px;margin:0 auto}
@@ -58,8 +59,10 @@ main{overflow:auto;padding:12px 16px;touch-action:pan-y}   /* sideways drags are
 .zone h2{font-size:16px;margin:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .db{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px;text-align:center;height:18px}
 .fwrap{flex:1;min-height:50px;display:flex;justify-content:center;gap:4px;margin:calc(var(--th)/2) 0}
-.vroute{display:flex;gap:3px;writing-mode:vertical-rl;transform:rotate(180deg);font-size:10px;line-height:1.4;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);overflow:hidden;padding:0 2px}
-.vroute span{display:block;white-space:nowrap}
+/* output / speaker info written up the side of the fader. Each line is its own
+   rotated box with a fixed width, so Safari can't clip the letters. */
+.vroute{flex:none;display:flex;gap:2px;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:#7a838c}
+.vroute span{flex:none;display:block;writing-mode:vertical-rl;transform:rotate(180deg);width:1.5em;line-height:1.5em;max-height:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fader{position:relative;width:76px;flex:none;touch-action:none;cursor:default;--tw:40px}
 
 .fader .meter{position:absolute;left:50%;top:0;bottom:0;width:10px;margin-left:-5px}
@@ -83,7 +86,7 @@ main{overflow:auto;padding:12px 16px;touch-action:pan-y}   /* sideways drags are
 /* master */
 .zone.master{background:#1c1b26;border-color:#3a3560}
 .zone.master h2,.zone.master .db{color:var(--master)}
-.zone.master .vroute{color:#5d5788}
+.zone.master .vroute{color:#8a82c4}
 .zone.master .thumb{border-color:rgba(169,155,255,.7);background:rgba(169,155,255,.28)}
 .zone.master .thumb::after{background:var(--master)}
 .zone.master .fader.active .thumb{background:#cfc6ff;border-color:#e6e1ff}
@@ -181,9 +184,10 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
   .chip{gap:6px}.cname{flex:1;max-width:none}.cm{flex:0 0 30px}
   .pill{padding:6px}
   .lfull{display:none}.lshort{display:inline}
-  .srcbtn{padding:0 15px 0 6px;font-size:13px}
-  .allbtn{padding:0 13px 0 3px;font-size:12px}
+  .srcbtn{padding:0 20px 0 6px;font-size:13px}
+  .allbtn{padding:0 19px 0 4px;font-size:12px}
 }
+@media (max-width:380px) and (orientation:portrait){.srcbtn{padding:0 17px 0 3px;font-size:12px}.allbtn{font-size:11px}}
 
 /* phones in landscape (short screens): compact layout */
 @media (max-height:500px){
@@ -203,7 +207,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
   .thumb span{display:block}
   .mk{font-size:8px;left:calc(50% + var(--tw) / 2 + 3px)}
   .mk::before{display:none}
-  .vroute{font-size:8.5px;gap:2px}
+  .vroute{font-size:10px;gap:1px}
   .mute,.mute-ph{height:28px;font-size:13px;border-radius:8px}
   .srcbtn{height:30px;font-size:12px;border-radius:8px;padding:0 16px}
   .srcbtn::after{right:6px;width:5px;height:5px}
@@ -1437,12 +1441,13 @@ function updateWheel() {
   w.addEventListener('pointerup', wend); w.addEventListener('pointercancel', wend);
   w.addEventListener('wheel', e => { e.preventDefault(); m.scrollLeft += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY); }, {passive: false});
 
-  // the fader area: drag sideways anywhere except on a fader knob
+  // the fader area: drag sideways on a card or an empty fader rail (not knobs or buttons)
   const ms = dragScroller(1);
   let mid = null, sx = 0, sy = 0, dragging = false;
   m.addEventListener('pointerdown', e => {
     if (mid !== null || view() !== 'main' || !overflows()) return;
     if (e.target.closest('.fader.active')) return;   // a fader knob was grabbed
+    if (e.target.closest('button, select, .srcbtn')) return;   // Mute, source and other buttons never scroll
     mid = e.pointerId; sx = e.clientX; sy = e.clientY; dragging = false;
   });
   m.addEventListener('pointermove', e => {
