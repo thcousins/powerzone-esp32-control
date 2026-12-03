@@ -95,4 +95,6 @@ The volume caps in this page are a convenience for staff, not a security control
 
 ## Licence
 
-Not yet chosen. Add a `LICENSE` file before publishing.
+MIT. See [LICENSE](LICENSE).
+
+This is an independent project and is not affiliated with or endorsed by Blaze Audio or Sonance. PowerZone is a trademark of its owner.
