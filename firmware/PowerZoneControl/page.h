@@ -18,8 +18,8 @@ static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 button,select,input{font:inherit;color:inherit}
-#app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"head" "main" "inputs";position:fixed;inset:0;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
-header{grid-area:head}main,.page{grid-area:main}#inputs{grid-area:inputs}
+#app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:"head" "main" "wheel" "inputs";position:fixed;inset:0;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+header{grid-area:head}main,.page{grid-area:main}#inputs{grid-area:inputs}#wheel{grid-area:wheel}
 
 /* header */
 header{display:flex;align-items:center;gap:10px;padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
@@ -50,7 +50,7 @@ header h1{font-size:20px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text
 .clip.on{background:var(--danger);box-shadow:0 0 6px var(--danger)}
 
 /* zones */
-main{overflow:auto;padding:12px 16px;scroll-padding-left:16px}
+main{overflow:auto;padding:12px 16px;touch-action:pan-y}   /* sideways scrolling is done with the wheel, so a swipe can't press Mute */
 #zones{display:grid;grid-template-columns:repeat(var(--n,1),minmax(84px,240px));grid-template-rows:minmax(300px,1fr);justify-content:center;gap:10px;height:100%}
 #zones.offline,.inputs.offline{opacity:.4;pointer-events:none}
 .empty{color:var(--muted);text-align:center;padding:40px 16px;grid-column:1/-1;align-self:start;max-width:420px;margin:0 auto}
@@ -94,11 +94,22 @@ main{overflow:auto;padding:12px 16px;scroll-padding-left:16px}
 /* input strip (bottom) */
 .inputs{display:flex;flex-wrap:wrap;gap:8px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 .inputs:empty{display:none}
-.chip{display:flex;align-items:center;gap:8px;flex:1 1 160px;min-width:0;height:44px;padding:6px 10px;border-radius:10px;background:var(--card);border:1px solid var(--line);color:var(--text);text-decoration:none}
-.chip:active{background:var(--card2)}
+.chip{display:flex;align-items:center;gap:8px;flex:1 1 160px;min-width:0;height:44px;padding:4px 4px 4px 10px;border-radius:10px;background:var(--card);border:1px solid var(--line);color:var(--text)}
 .cname{flex:0 1 auto;max-width:50%;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cm{flex:1;display:flex;flex-direction:column;gap:3px;min-width:30px}
-.cog{flex:none;color:var(--muted);font-size:15px}
+.cog{flex:none;display:grid;place-items:center;width:40px;height:34px;padding:0;border-radius:8px;border:1px solid var(--line);background:var(--card2);color:var(--muted);font-size:17px;line-height:1;cursor:pointer}
+
+/* knurled thumbwheel for scrolling sideways through the faders */
+.wheel{position:relative;margin:0 16px 10px;height:40px;border-radius:9px;border:1px solid #0b0d0f;cursor:ew-resize;touch-action:none;-webkit-user-select:none;user-select:none;
+  background-color:#1e2226;
+  background-image:
+    linear-gradient(to right,rgba(0,0,0,.85),rgba(0,0,0,.25) 16%,rgba(255,255,255,.07) 50%,rgba(0,0,0,.25) 84%,rgba(0,0,0,.85)),
+    linear-gradient(to bottom,rgba(255,255,255,.08),rgba(0,0,0,0) 30%,rgba(0,0,0,0) 70%,rgba(0,0,0,.35)),
+    repeating-linear-gradient(to right,#15181b 0 2px,#3b4249 2px 3px,#2a3036 3px 5px,#1a1d21 5px 7px);
+  background-position:0 0,0 0,var(--kx,0px) 0;
+  box-shadow:inset 0 1px 3px #000c,0 1px 0 #ffffff10}
+.wheel::after{content:"";position:absolute;left:50%;top:-1px;bottom:-1px;width:2px;margin-left:-1px;background:linear-gradient(var(--master),transparent 30%,transparent 70%,var(--master));opacity:.55;pointer-events:none}
+.wheel.active{border-color:#3a3560}
 
 .btn{display:inline-grid;place-items:center;height:44px;padding:0 18px;border-radius:10px;border:0;background:var(--accent2);color:#fff;font-weight:600;font-size:15px;cursor:pointer;text-decoration:none;white-space:nowrap}
 .btn:disabled{opacity:.45;cursor:default}
@@ -163,11 +174,10 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
 
 /* phones in portrait: swipe sideways through the faders */
 @media (max-width:600px) and (orientation:portrait){
-  main{scroll-snap-type:x mandatory}
   #zones{grid-template-columns:repeat(var(--n,1),minmax(calc((100vw - 52px) / 3.3),1fr));justify-content:stretch}
-  .zone{scroll-snap-align:start}
   header h1{font-size:17px}
   #statusText{display:none}
+  .chip{gap:6px}.cname{flex:1;max-width:none}.cm{flex:0 0 30px}
   .pill{padding:6px}
   .lfull{display:none}.lshort{display:inline}
   .srcbtn{padding:0 15px 0 6px;font-size:13px}
@@ -201,13 +211,15 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
   .banner{top:8px}
   .toast{bottom:52px}
   /* main screen: inputs, status, power and settings share one bottom row */
-  body[data-view="main"] #app{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) auto;grid-template-areas:"main main" "inputs head"}
+  body[data-view="main"] #app{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) auto auto;grid-template-areas:"main main" "wheel wheel" "inputs head"}
   body[data-view="main"] header{border:0;border-top:1px solid var(--line);padding:5px 12px calc(5px + env(safe-area-inset-bottom)) 6px}
   body[data-view="main"] header h1,body[data-view="main"] #statusText{display:none}
   body[data-view="main"] .pill{padding:6px}
   body[data-view="main"] .inputs{flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:5px 0 calc(5px + env(safe-area-inset-bottom)) 12px;scrollbar-width:none}
   .inputs::-webkit-scrollbar{display:none}
-  body[data-view="main"] .chip{flex:0 0 auto;height:34px;padding:3px 8px;gap:6px;border-radius:8px}
+  body[data-view="main"] .chip{flex:0 0 auto;height:34px;padding:2px 2px 2px 8px;gap:6px;border-radius:8px}
+  body[data-view="main"] .cog{width:32px;height:28px;font-size:14px}
+  .wheel{height:30px;margin:0 12px 6px}
   body[data-view="main"] .cname{font-size:12px;max-width:90px}
   body[data-view="main"] .cm{flex:0 0 32px}
 }
@@ -232,6 +244,10 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
       <div id="found" class="found"></div>
       <p class="hint">Leave blank to use the first amplifier found automatically.</p>
       <p class="hint" id="apiNote" hidden>Running without the ESP32, so automatic search isn't available and settings are saved in this browser only.</p>
+    </div>
+    <div class="field">
+      <label class="check"><input type="checkbox" id="haptics"> Haptic feedback</label>
+      <p class="hint">Small vibrations on Mute, the faders and the scroll wheel. Works on Android, and on iPhone and iPad with iOS 18 or later. Only affects this device.</p>
     </div>
     <div class="field">
       <label class="check"><input type="checkbox" id="demo"> Demo mode</label>
@@ -306,6 +322,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
     <p class="hint" id="inUsed"></p>
   </div></section>
 
+  <div id="wheel" class="wheel" hidden role="scrollbar" aria-controls="main" aria-orientation="horizontal" aria-label="Scroll through zones"></div>
   <div id="inputs" class="inputs" aria-label="Inputs"></div>
 </div>
 
@@ -860,23 +877,47 @@ function updateMaster() {
   el.classList.toggle('muted', master.mm);
 }
 
+/* ---------- haptics ----------
+   Android: the Vibration API. iPhone/iPad: Safari has no Vibration API, but since iOS 18
+   toggling a "switch" checkbox gives a system haptic tick, so a hidden one is clicked. */
+let hapticsOn = true, lastHaptic = 0;
+try { hapticsOn = localStorage.getItem('pzhaptics') !== '0'; } catch (_) {}
+const iosSwitch = (() => {
+  const l = document.createElement('label'), i = document.createElement('input');
+  l.setAttribute('aria-hidden', 'true'); l.style.display = 'none';
+  i.type = 'checkbox'; i.setAttribute('switch', ''); i.tabIndex = -1;
+  l.appendChild(i); document.body.appendChild(l);
+  return l;
+})();
+function haptic(kind = 'tick') {   // 'tick' = light detent, 'strong' = action done
+  if (!hapticsOn) return;
+  const now = performance.now();
+  if (kind === 'tick' && now - lastHaptic < 35) return;
+  lastHaptic = now;
+  if (typeof navigator.vibrate === 'function') { try { navigator.vibrate(kind === 'strong' ? 28 : 8); } catch (_) {} return; }
+  try { iosSwitch.click(); if (kind === 'strong') setTimeout(() => iosSwitch.click(), 90); } catch (_) {}
+}
+
 /* ---------- hold-to-activate ---------- */
 function holdable(el, onDone, ms = HOLD_MS) {
-  let t = null;
+  let t = null, sx = 0, sy = 0;
   const start = e => {
     if (el.disabled) return;
     if (e.cancelable) e.preventDefault();
+    sx = e.clientX || 0; sy = e.clientY || 0;
     el.classList.add('pressing');
+    haptic('tick');
     clearTimeout(t);
     t = setTimeout(() => {
       t = null; el.classList.remove('pressing'); el.classList.add('done');
       setTimeout(() => el.classList.remove('done'), 300);
-      if (navigator.vibrate) navigator.vibrate(15);
+      haptic('strong');
       onDone();
     }, ms);
   };
   const cancel = () => { if (t) { clearTimeout(t); t = null; } el.classList.remove('pressing'); };
   el.addEventListener('pointerdown', start);
+  el.addEventListener('pointermove', e => { if (t && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancel(); });   // a slide is not a press
   ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => el.addEventListener(ev, cancel));
   el.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) start(e); });
   el.addEventListener('keyup', cancel);
@@ -910,6 +951,7 @@ function render() {
   $('#inputView').hidden = v !== 'input';
   $('#cog').hidden = v !== 'main';
   if (v === 'settings') renderSettings(); else if (v === 'input') renderInput(); else renderMain();
+  updateWheel();
   updatePower();
   startMeters();
 }
@@ -921,12 +963,13 @@ function renderInputs() {
   if (!ready && !cached) { box.innerHTML = ''; return; }
   box.innerHTML = shownInputs().map(id => {
     const ch = regs[`IN-${id}.STEREO`] === '1' ? [id, id + 1] : [id];
-    return `<a class="chip" href="#input-${id}" aria-label="Adjust ${esc(inName(id))}">
+    return `<div class="chip">
       <span class="cname">${esc(inName(id))}</span>
       <span class="cm">${ch.map(c => `<span class="meter h" data-m="IN-${c}.DYN.SIGNAL"></span>`).join('')}</span>
       <span class="clip" data-clip="${ch.map(c => `IN-${c}.DYN.CLIP`).join(' ')}"></span>
-      <span class="cog" aria-hidden="true">⚙</span></a>`;
+      <button class="cog hold" type="button" data-in="${id}" title="Hold to adjust" aria-label="Hold to adjust ${esc(inName(id))}">⚙</button></div>`;
   }).join('');
+  $$('#inputs .cog').forEach(b => holdable(b, () => { location.hash = '#input-' + b.dataset.in; }));
 }
 
 function masterCard() {
@@ -978,6 +1021,7 @@ function renderMain() {
   box.innerHTML = masterCard() + vis.map(zoneCard).join('');
   bindMaster(); updateMaster();
   vis.forEach(z => { bindZone(z); updateZone(z); });
+  requestAnimationFrame(updateWheel);
 }
 
 function updateZone(z) {
@@ -999,15 +1043,20 @@ function updateZone(z) {
   }
 }
 
-function bindFader(f, onPos, onStart, onEnd) {
-  let id = null;
+// marks(): fader positions (0..1) that give a haptic tick when the fader passes them
+function bindFader(f, onPos, onStart, onEnd, marks) {
+  let id = null, lastP = null;
   const move = e => {
     const r = f.getBoundingClientRect();
-    onPos(clamp(1 - (e.clientY - r.top) / r.height, 0, 1));
+    const p = clamp(1 - (e.clientY - r.top) / r.height, 0, 1);
+    if (lastP !== null && p !== lastP && marks && marks().some(m => (lastP < m && p >= m) || (lastP > m && p <= m))) haptic('tick');
+    lastP = p;
+    onPos(p);
   };
   f.addEventListener('pointerdown', e => {
     if (id !== null) return;
     id = e.pointerId; f.setPointerCapture(id); f.classList.add('active');
+    haptic('tick'); lastP = null;
     onStart && onStart(); move(e);
   });
   f.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
@@ -1018,7 +1067,8 @@ function bindMaster() {
   const el = card('M');
   bindFader($('.fader', el), p => setMaster(p),
     () => { drag.M = true; reconcileBases(); },
-    () => { drag.M = false; setMaster(master.m, true); saveMaster(); });
+    () => { drag.M = false; setMaster(master.m, true); saveMaster(); },
+    () => [0, 0.25, 0.5, 0.75, 1]);
   holdable($('.mute', el), toggleMasterMute);
   $('.allbtn', el).onclick = openModal;
 }
@@ -1026,7 +1076,8 @@ function bindZone(z) {
   const el = card(z);
   bindFader($('.fader', el), p => setGain(z, toDb(p, range(z))),
     () => { drag[z] = true; },
-    () => { drag[z] = false; flush(z); master.base[z] = baseFromActual(z, parseFloat(regs[`ZONE-${z}.GAIN`])); saveMaster(); });
+    () => { drag[z] = false; flush(z); master.base[z] = baseFromActual(z, parseFloat(regs[`ZONE-${z}.GAIN`])); saveMaster(); },
+    () => { const rg = range(z); return [0, 1].concat(ZONE_MARKS.filter(d => d < rg[1] && d > rg[0]).map(d => toPos(d, rg))); });
   const mb = $('.mute', el);
   if (mb) holdable(mb, () => setMute(z, regs[`ZONE-${z}.MUTE`] !== '1'));
   $('.src', el).onchange = e => {
@@ -1313,6 +1364,72 @@ $('#rotateSkip').onclick = () => {
   try { sessionStorage.setItem('portraitOk', '1'); } catch (_) {}
 };
 try { if (sessionStorage.getItem('portraitOk')) document.body.classList.add('portrait-ok'); } catch (_) {}
+/* ---------- scroll wheel ---------- */
+const WHEEL_GAIN = 1.5;   // content moves this much faster than the finger
+function updateWheel() {
+  const m = $('#main'), w = $('#wheel');
+  w.hidden = !(view() === 'main' && m.scrollWidth > m.clientWidth + 2);
+  w.style.setProperty('--kx', (-m.scrollLeft / WHEEL_GAIN).toFixed(1) + 'px');
+}
+(() => {
+  const w = $('#wheel'), m = $('#main');
+  let id = null, lastX = 0, lastT = 0, vel = 0, raf = 0, lastCard = -1;
+  const cards = () => $$('#zones .zone');
+  const firstCard = () => {   // index of the card nearest the left edge
+    const left = m.getBoundingClientRect().left + 16; let best = 0, bd = 1e9;
+    cards().forEach((c, i) => { const d = Math.abs(c.getBoundingClientRect().left - left); if (d < bd) { bd = d; best = i; } });
+    return best;
+  };
+  const detent = () => { const i = firstCard(); if (i !== lastCard) { if (lastCard >= 0) haptic('tick'); lastCard = i; } };
+  const snap = () => {
+    const cs = cards(); if (!cs.length) return;
+    const c = cs[firstCard()], max = m.scrollWidth - m.clientWidth;
+    const target = clamp(m.scrollLeft + c.getBoundingClientRect().left - m.getBoundingClientRect().left - 16, 0, max);
+    m.scrollTo({left: target, behavior: 'smooth'});
+  };
+  const coast = () => {   // keep spinning after release, slowing down, then settle on a card
+    let v = vel * 16;
+    const step = () => {
+      const before = m.scrollLeft;
+      m.scrollLeft -= v * WHEEL_GAIN; v *= 0.93; detent();
+      if (Math.abs(v) < 0.5 || m.scrollLeft === before) { raf = 0; snap(); return; }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+  };
+  w.addEventListener('pointerdown', e => {
+    if (id !== null) return;
+    id = e.pointerId; w.setPointerCapture(id); w.classList.add('active');
+    cancelAnimationFrame(raf); raf = 0;
+    lastX = e.clientX; lastT = performance.now(); vel = 0; lastCard = firstCard();
+  });
+  w.addEventListener('pointermove', e => {
+    if (e.pointerId !== id) return;
+    const now = performance.now(), dx = e.clientX - lastX, dt = Math.max(1, now - lastT);
+    m.scrollLeft -= dx * WHEEL_GAIN;
+    vel = 0.75 * (dx / dt) + 0.25 * vel;
+    lastX = e.clientX; lastT = now;
+    detent();
+  });
+  const end = e => {
+    if (e.pointerId !== id) return;
+    id = null; w.classList.remove('active');
+    if (performance.now() - lastT > 80) vel = 0;
+    coast();
+  };
+  w.addEventListener('pointerup', end); w.addEventListener('pointercancel', end);
+  w.addEventListener('wheel', e => { e.preventDefault(); m.scrollLeft += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY); }, {passive: false});
+  m.addEventListener('scroll', () => { w.style.setProperty('--kx', (-m.scrollLeft / WHEEL_GAIN).toFixed(1) + 'px'); }, {passive: true});
+  window.addEventListener('resize', () => requestAnimationFrame(updateWheel));
+})();
+
+$('#haptics').checked = hapticsOn;
+$('#haptics').onchange = e => {
+  hapticsOn = e.target.checked;
+  try { localStorage.setItem('pzhaptics', hapticsOn ? '1' : '0'); } catch (_) {}
+  haptic('strong');
+};
+
 window.addEventListener('hashchange', render);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) setDyn(false);          // stop meter traffic while the screen is off
