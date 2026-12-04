@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Edit VERSION and the files in web/, then run tools/build_page.py
 #pragma once
 
-#define APP_VERSION "1.0"
+#define APP_VERSION "1.1"
 
 static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 <html lang="en">
@@ -21,6 +21,9 @@ static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 button,select,input{font:inherit;color:inherit}
+/* The control surface is never text: no selection handles or long-press callout
+   on iOS when a finger lands on a label next to a fader. Settings stay selectable. */
+#main,#inputs,header,#wheel,.modal,.banner,.toast{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:"head" "main" "wheel" "inputs";position:fixed;inset:0;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
 header{grid-area:head}main,.page{grid-area:main}#inputs{grid-area:inputs}#wheel{grid-area:wheel}
 
@@ -71,11 +74,24 @@ main{overflow:auto;padding:12px 16px;touch-action:pan-y}   /* sideways drags are
 .fader .meter{position:absolute;left:50%;top:0;bottom:0;width:10px;margin-left:-5px}
 .mk{position:absolute;left:calc(50% + var(--tw) / 2 + 6px);transform:translateY(50%);font-size:9px;line-height:1;color:#5d656d;font-variant-numeric:tabular-nums;pointer-events:none}
 .mk::before{content:"";position:absolute;left:-6px;top:50%;width:4px;height:1px;background:#4d555d}
-.thumb{position:absolute;left:calc(50% - var(--tw) / 2);width:var(--tw);height:var(--th);border-radius:8px;background:rgba(233,236,239,.32);border:1px solid rgba(255,255,255,.45);box-shadow:0 2px 8px #0007;color:#1b1e21;display:grid;place-items:center;transition:background .25s,border-color .25s;pointer-events:none}
-.thumb::after{content:"";position:absolute;left:6px;right:6px;top:calc(50% - 1px);height:2px;background:rgba(255,255,255,.8)}
-.fader.active .thumb{background:#e9ecef;border-color:#fff}
-.fader.active .thumb::after{background:#666}
-.thumb span{display:none;position:relative;z-index:1;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+/* fader cap: machined, brushed aluminium with an engraved centre line */
+.thumb{position:absolute;left:calc(50% - var(--tw) / 2);width:var(--tw);height:var(--th);border-radius:5px;color:#16191c;display:grid;place-items:center;pointer-events:none;z-index:1;
+  background:
+    repeating-linear-gradient(to bottom,rgba(255,255,255,.07) 0 1px,rgba(0,0,0,.05) 1px 2px),
+    linear-gradient(to right,rgba(0,0,0,.28),rgba(255,255,255,.14) 28%,rgba(255,255,255,.14) 72%,rgba(0,0,0,.32)),
+    linear-gradient(to bottom,#f3f5f7,#d3d7db 24%,#b4bac0 48%,#a1a7ad 52%,#c0c5ca 78%,#e6e9ec);
+  border:1px solid #101315;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(0,0,0,.35),0 1px 0 #000,0 4px 8px rgba(0,0,0,.55),0 10px 18px rgba(0,0,0,.3);
+  transition:transform .12s ease-out,box-shadow .12s ease-out,filter .12s}
+.thumb::after{content:"";position:absolute;left:5px;right:5px;top:calc(50% - 1px);height:2px;border-radius:1px;background:#1a1d20;box-shadow:0 1px 0 rgba(255,255,255,.65)}
+.fader.active .thumb{transform:scale(1.07);filter:brightness(1.07);box-shadow:inset 0 1px 0 #fff,inset 0 -1px 0 rgba(0,0,0,.35),0 1px 0 #000,0 8px 14px rgba(0,0,0,.6),0 16px 28px rgba(0,0,0,.35)}
+.thumb span{display:none;position:relative;z-index:1;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 1px 0 rgba(255,255,255,.55)}
+/* where the zone is actually playing when the master isn't at 100 % */
+.act{position:absolute;left:calc(50% - 10px);width:20px;height:3px;margin-bottom:-1.5px;border-radius:2px;background:var(--master);box-shadow:0 0 6px var(--master);pointer-events:none;transition:bottom .1s}
+/* iOS haptics: an invisible native switch over the control, toggled by the real tap */
+.hx{position:absolute;top:0;left:0;width:100%;height:100%;margin:0;padding:0;opacity:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;z-index:2}
+.mute,.allbtn,.cog,.seg button,.mlist button,.sbtn,#inZero,#mOk{position:relative}
+.thumb .hx{pointer-events:auto;top:-10px;left:-6px;width:calc(100% + 12px);height:calc(100% + 20px);touch-action:none}
 .zone.muted .db{color:var(--danger)}
 .zone.muted .fader .meter{opacity:.35}
 .zone.locked .fader{opacity:.35;pointer-events:none}
@@ -87,15 +103,20 @@ main{overflow:auto;padding:12px 16px;touch-action:pan-y}   /* sideways drags are
 .srclbl{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .srcbtn select{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer}
 /* master */
-.zone.master{background:#1c1b26;border-color:#3a3560}
-.zone.master h2,.zone.master .db{color:var(--master)}
-.zone.master .vroute{color:#8a82c4}
-.zone.master .thumb{border-color:rgba(169,155,255,.7);background:rgba(169,155,255,.28)}
-.zone.master .thumb::after{background:var(--master)}
-.zone.master .fader.active .thumb{background:#cfc6ff;border-color:#e6e1ff}
-.zone.master .fader.active .thumb::after{background:#4a3fa0}
-.allbtn{font-size:12px;line-height:1.15;color:var(--master);border-color:#3a3560;background:#23213a;padding:0 14px 0 8px}
-.allbtn::after{border-color:var(--master)}
+.zone.master{background:linear-gradient(180deg,#352d63,#231e40 60%,#1f1a38);border:1px solid #7d6cf0;box-shadow:0 0 0 1px rgba(125,108,240,.25),0 8px 28px rgba(111,95,224,.28)}
+.zone.master h2{color:#fff;letter-spacing:.06em;text-transform:uppercase;font-size:15px}
+.zone.master .db{color:#d9d2ff;font-weight:700}
+.zone.master .vroute{color:#b3a8ff}
+.zone.master .mk{color:#9d92e8}
+.zone.master .mk::before{background:#6f63c4}
+.zone.master .mk.unity{color:#fff;font-weight:700;font-size:10px}
+.zone.master .mk.unity::before{left:-9px;width:7px;height:2px;margin-top:-1px;background:#fff}
+.zone.master .fader .meter::after{background:#18152c}
+.zone.master .thumb::after{background:#6f5fe0;box-shadow:0 0 5px rgba(169,155,255,.9),0 1px 0 rgba(255,255,255,.5)}
+.zone.master .mute{background:#3b3470;border-color:#7d6cf0;color:#fff}
+.zone.master .mute.on{background:var(--danger);border-color:var(--danger)}
+.allbtn{font-size:12px;line-height:1.15;color:#e3ddff;border-color:#7d6cf0;background:#3b3470;padding:0 14px 0 8px}
+.allbtn::after{border-color:#e3ddff}
 .lshort{display:none}
 
 /* input strip (bottom) */
@@ -215,7 +236,8 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
   .mute,.mute-ph{height:28px;font-size:13px;border-radius:8px}
   .srcbtn{height:30px;font-size:12px;border-radius:8px;padding:0 16px}
   .srcbtn::after{right:6px;width:5px;height:5px}
-  .allbtn{font-size:11px;padding:0 13px 0 3px}
+  .allbtn{font-size:11px;padding:0 17px 0 3px}
+  .zone.master h2{font-size:12px;letter-spacing:.04em}
   .lfull{display:none}.lshort{display:inline}
   .banner{top:8px}
   .toast{bottom:52px}
@@ -257,7 +279,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
     </div>
     <div class="field">
       <label class="check"><input type="checkbox" id="haptics"> Haptic feedback</label>
-      <p class="hint">Small vibrations on Mute, the faders and the scroll wheel. Works on Android, and on iPhone and iPad with iOS 18 or later. Only affects this device.</p>
+      <p class="hint">Small vibrations on the buttons, the faders and the scroll wheel. On Android the faders also tick as they pass each mark. On iPhone and iPad, buttons and fader knobs tick when you tap them, but iOS doesn't allow ticks while dragging. Only affects this device.</p>
     </div>
     <div class="field">
       <label class="check"><input type="checkbox" id="demo"> Demo mode</label>
@@ -364,7 +386,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
    SETUP.SYSTEM.CUSTOM1 so every screen shares it. */
 'use strict';
 // Stamped from the VERSION file by tools/build_page.py; shows "dev" when the file is opened unbuilt.
-const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.0');
+const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.1');
 const LETTERS = 'ABCDEFGH';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -383,7 +405,8 @@ const POWER_MODES = [
   ['NETWORK', 'Network only: wakes on network commands']];
 const STANDBY_OPTS = [[0, 'Never'], [300, '5 minutes'], [900, '15 minutes'], [1800, '30 minutes'], [3600, '60 minutes']];
 const MUTE_OPTS = [[0, 'Never'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'], [600, '10 minutes']];
-const MASTER_MARKS = [100, 75, 50, 25, 0];
+const M_MAX = 1.2;                             // master runs 0–120 %; 100 % sits at 5/6 of the travel
+const MASTER_MARKS = [120, 100, 75, 50, 25, 0];
 const ZONE_MARKS = [0, -5, -10, -20, -30, -40, -60];
 const UNREACHABLE = "Can't reach the amplifier. It may be asleep in an Eco power mode, or switched off. Press its power button or play audio into it to wake it.";
 
@@ -814,7 +837,7 @@ function parseCustom(s) {
   const st = {m: 1, mm: false, base: {}, pm: {}};
   s.split(' ').slice(1).forEach(t => {
     const [k, a, b] = t.split(':');
-    if (k === 'm' && isFinite(+a)) st.m = clamp(+a, 0, 1);
+    if (k === 'm' && isFinite(+a)) st.m = clamp(+a, 0, M_MAX);
     else if (k === 'mm') st.mm = a === '1';
     else if (/^[A-H]$/.test(k)) { if (a !== '' && isFinite(+a)) st.base[k] = +a; st.pm[k] = b === '1'; }
   });
@@ -834,9 +857,12 @@ function saveMaster() {
     cmd(`SET SETUP.SYSTEM.CUSTOM1 "${s}"`, 'custom').catch(e => fail(e));
   }, 600);
 }
+/* Each zone fader shows the zone's own level (its "base") and never moves with the
+   master. What the amp plays is the base scaled by the master along the fader's
+   travel; above 100 % a zone can rise only as far as its maximum or volume cap. */
 function actualFromBase(z) {
   const rg = range(z), b = master.base[z];
-  return b == null ? null : toDb(toPos(b, rg) * master.m, rg);
+  return b == null ? null : toDb(Math.min(1, toPos(b, rg) * master.m), rg);
 }
 function baseFromActual(z, a) {
   const rg = range(z);
@@ -845,16 +871,18 @@ function baseFromActual(z, a) {
 }
 // Make each zone's remembered level agree with what the amp is actually doing
 // (changes from wall controllers, the amp's own web page, other screens).
-function reconcileBases() {
-  for (const z of zones) {
-    const a = parseFloat(regs[`ZONE-${z}.GAIN`]);
-    if (!isFinite(a)) continue;
-    const exp = actualFromBase(z);
-    if (exp == null || Math.abs(exp - a) > 0.15) master.base[z] = baseFromActual(z, a);
-  }
+function reconcileZone(z) {
+  const a = parseFloat(regs[`ZONE-${z}.GAIN`]);
+  if (!isFinite(a)) return;
+  const exp = actualFromBase(z);
+  if (exp == null || Math.abs(exp - a) > 0.15) master.base[z] = baseFromActual(z, a);
 }
+function reconcileBases() { zones.forEach(reconcileZone); }
+// p = fader position 0..1. 100 % has a small detent so it's easy to land on.
 function setMaster(p, now) {
-  master.m = clamp(Math.round(p * 100) / 100, 0, 1);
+  let m = clamp(Math.round(p * M_MAX * 100) / 100, 0, M_MAX);
+  if (Math.abs(m - 1) < 0.025) m = 1;
+  master.m = m;
   updateMaster();
   for (const z of zones.filter(visible)) {
     if (locked(z)) continue;
@@ -881,7 +909,7 @@ function toggleMasterMute() {
 }
 function updateMaster() {
   const el = card('M'); if (!el) return;
-  $('.thumb', el).style.bottom = `calc(${master.m * 100}% - var(--th) / 2)`;
+  $('.thumb', el).style.bottom = `calc(${master.m / M_MAX * 100}% - var(--th) / 2)`;
   $('.thumb span', el).textContent = Math.round(master.m * 100);
   $('.db', el).textContent = Math.round(master.m * 100) + '%';
   const mb = $('.mute', el);
@@ -890,13 +918,23 @@ function updateMaster() {
 }
 
 /* ---------- haptics ----------
-   Android: the Vibration API. iPhone/iPad: Safari has no Vibration API, but since iOS 18
-   toggling a "switch" checkbox gives a system haptic tick, so a hidden one is clicked. */
+   Android: the Vibration API.
+   iPhone/iPad: Safari has no Vibration API, but toggling a native "switch" checkbox
+   (<input type=checkbox switch>, Safari 17.4+) plays the system haptic. Apple has
+   since stopped this working when the switch is toggled from script, so every
+   tappable control gets a real, invisible switch laid over it (.hx): the finger's
+   own tap toggles it and iOS plays the tick. The same idea as tijn.dev's
+   ios-haptics. Limits: it fires when the finger lifts, and never during a drag,
+   so on iOS the fader detents are silent; a tap on a knob still ticks.
+   The script-clicked switch is kept as a fallback for older iOS versions. */
 let hapticsOn = true, lastHaptic = 0;
 try { hapticsOn = localStorage.getItem('pzhaptics') !== '0'; } catch (_) {}
+const HAS_VIBRATE = typeof navigator.vibrate === 'function';
+const IOS_HX = !HAS_VIBRATE && /iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 0;
 const iosSwitch = (() => {
   const l = document.createElement('label'), i = document.createElement('input');
-  l.setAttribute('aria-hidden', 'true'); l.style.display = 'none';
+  l.setAttribute('aria-hidden', 'true');
+  l.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
   i.type = 'checkbox'; i.setAttribute('switch', ''); i.tabIndex = -1;
   l.appendChild(i); document.body.appendChild(l);
   return l;
@@ -906,9 +944,23 @@ function haptic(kind = 'tick') {   // 'tick' = light detent, 'strong' = action d
   const now = performance.now();
   if (kind === 'tick' && now - lastHaptic < 35) return;
   lastHaptic = now;
-  if (typeof navigator.vibrate === 'function') { try { navigator.vibrate(kind === 'strong' ? 28 : 8); } catch (_) {} return; }
+  if (HAS_VIBRATE) { try { navigator.vibrate(kind === 'strong' ? 28 : 8); } catch (_) {} return; }
   try { iosSwitch.click(); if (kind === 'strong') setTimeout(() => iosSwitch.click(), 90); } catch (_) {}
 }
+// Lay (or remove) the invisible switches over every tappable control on screen.
+const HX_SEL = '.mute, .allbtn, #inputs .cog, .fader .thumb, #mOk, #mList button, #sens button, .sbtn, #inZero, #wifiForget';
+function applyHx() {
+  if (!IOS_HX) return;
+  if (!hapticsOn) { $$('.hx').forEach(i => i.remove()); return; }
+  $$(HX_SEL).forEach(el => {
+    if (el.querySelector(':scope > .hx')) return;
+    const i = document.createElement('input');
+    i.type = 'checkbox'; i.setAttribute('switch', ''); i.className = 'hx';
+    i.tabIndex = -1; i.setAttribute('aria-hidden', 'true');
+    el.appendChild(i);
+  });
+}
+const hasHx = el => !!(el && el.querySelector(':scope > .hx, .thumb > .hx'));
 
 /* ---------- hold-to-activate ---------- */
 function holdable(el, onDone, ms = HOLD_MS) {
@@ -918,7 +970,7 @@ function holdable(el, onDone, ms = HOLD_MS) {
     if (e.cancelable) e.preventDefault();
     sx = e.clientX || 0; sy = e.clientY || 0;
     el.classList.add('pressing');
-    haptic('tick');
+    if (!hasHx(el)) haptic('tick');   // with an iOS switch overlay, the tap itself ticks
     clearTimeout(t);
     t = setTimeout(() => {
       t = null; el.classList.remove('pressing'); el.classList.add('done');
@@ -982,6 +1034,7 @@ function renderInputs() {
       <button class="cog hold" type="button" data-in="${id}" title="Hold to adjust" aria-label="Hold to adjust ${esc(inName(id))}">⚙</button></div>`;
   }).join('');
   $$('#inputs .cog').forEach(b => holdable(b, () => { location.hash = '#input-' + b.dataset.in; }));
+  applyHx();
 }
 
 function masterCard() {
@@ -992,7 +1045,7 @@ function masterCard() {
       <div class="vroute"><span>All zones</span></div>
       <div class="fader" role="slider" aria-label="Master volume">
         <div class="meter v" data-m="MASTER" aria-hidden="true"></div>
-        ${MASTER_MARKS.map(v => `<span class="mk" style="bottom:${v}%">${v}</span>`).join('')}
+        ${MASTER_MARKS.map(v => `<span class="mk${v === 100 ? ' unity' : ''}" style="bottom:${(v / M_MAX).toFixed(2)}%">${v}</span>`).join('')}
         <div class="thumb"><span></span></div>
       </div>
     </div>
@@ -1010,6 +1063,7 @@ function zoneCard(z) {
       <div class="fader" role="slider" aria-label="${n} volume">
         <div class="meter v" data-m="ZONE-${z}.DYN.SIGNAL" aria-hidden="true"></div>
         ${marksHtml(z)}
+        <div class="act" hidden></div>
         <div class="thumb"><span></span></div>
       </div>
     </div>
@@ -1033,19 +1087,26 @@ function renderMain() {
   box.innerHTML = masterCard() + vis.map(zoneCard).join('');
   bindMaster(); updateMaster();
   vis.forEach(z => { bindZone(z); updateZone(z); });
+  applyHx();
   requestAnimationFrame(updateWheel);
 }
 
 function updateZone(z) {
   const el = card(z); if (!el) return;
   const rg = range(z), gv = parseFloat(regs[`ZONE-${z}.GAIN`]);
-  const p = isFinite(gv) ? toPos(gv, rg) : 0;
+  const b = master.base[z], sv = b != null ? b : gv;   // the fader shows the zone's own level
+  const p = isFinite(sv) ? toPos(sv, rg) : 0;
   $('.thumb', el).style.bottom = `calc(${p * 100}% - var(--th) / 2)`;
-  $('.thumb span', el).textContent = !isFinite(gv) ? '' : gv <= -80 ? 'Off' : Math.round(gv);
+  $('.thumb span', el).textContent = !isFinite(sv) ? '' : sv <= -80 ? 'Off' : Math.round(sv);
+  // the master marker: where the zone is really playing, when that differs from the fader
+  const act = $('.act', el), ap = isFinite(gv) ? toPos(gv, rg) : p;
+  act.hidden = Math.abs(ap - p) < 0.005;
+  act.style.bottom = (ap * 100).toFixed(2) + '%';
   const muted = regs[`ZONE-${z}.MUTE`] === '1', lk = locked(z);
   el.classList.toggle('muted', muted); el.classList.toggle('locked', lk);
-  $('.db', el).textContent = lk ? 'Wall control' : muted ? 'Muted' : !isFinite(gv) ? '–' : gv <= -80 ? 'Off' : gv.toFixed(1) + ' dB';
-  $('.fader', el).setAttribute('aria-valuetext', $('.db', el).textContent);
+  $('.db', el).textContent = lk ? 'Wall control' : muted ? 'Muted' : !isFinite(sv) ? '–' : sv <= -80 ? 'Off' : sv.toFixed(1) + ' dB';
+  $('.db', el).title = isFinite(gv) && !act.hidden ? `Playing at ${gv <= -80 ? 'off' : gv.toFixed(1) + ' dB'} (master ${Math.round(master.m * 100)} %)` : '';
+  $('.fader', el).setAttribute('aria-valuetext', $('.db', el).textContent + ($('.db', el).title ? ', ' + $('.db', el).title : ''));
   const mb = $('.mute', el);
   if (mb) { mb.classList.toggle('on', muted); mb.textContent = muted ? 'Unmute' : 'Mute'; }
   const s = $('.src', el), v = regs[`ZONE-${z}.PRIMARY_SRC`];
@@ -1074,7 +1135,8 @@ function bindFader(f, onPos, onStart, onEnd, marks) {
     if (e.clientY < t.top - KNOB_SLOP || e.clientY > t.bottom + KNOB_SLOP) return;   // not on the knob
     id = e.pointerId; f.setPointerCapture(id); f.classList.add('active');
     grabOff = e.clientY - (t.top + t.height / 2);
-    haptic('tick'); lastP = null; moved = false;
+    if (!hasHx(f)) haptic('tick');
+    lastP = null; moved = false;
     const r = f.getBoundingClientRect();
     lastP = clamp(1 - (e.clientY - grabOff - r.top) / r.height, 0, 1);
     onStart && onStart();
@@ -1083,20 +1145,27 @@ function bindFader(f, onPos, onStart, onEnd, marks) {
   const end = e => { if (e.pointerId !== id) return; id = null; f.classList.remove('active'); onEnd && onEnd(moved); };
   f.addEventListener('pointerup', end); f.addEventListener('pointercancel', end);
 }
+let masterTapAt = 0;
 function bindMaster() {
   const el = card('M');
   bindFader($('.fader', el), p => setMaster(p),
     () => { drag.M = true; reconcileBases(); },
-    moved => { drag.M = false; if (moved) { setMaster(master.m, true); saveMaster(); } },
-    () => [0, 0.25, 0.5, 0.75, 1]);
+    moved => {
+      drag.M = false;
+      if (moved) { masterTapAt = 0; setMaster(master.m / M_MAX, true); saveMaster(); return; }
+      const now = performance.now();   // double-tap the knob: back to 100 %
+      if (now - masterTapAt < 400) { masterTapAt = 0; setMaster(1 / M_MAX, true); saveMaster(); haptic('strong'); }
+      else masterTapAt = now;
+    },
+    () => MASTER_MARKS.map(v => v / 100 / M_MAX));
   holdable($('.mute', el), toggleMasterMute);
   $('.allbtn', el).onclick = openModal;
 }
 function bindZone(z) {
   const el = card(z);
-  bindFader($('.fader', el), p => setGain(z, toDb(p, range(z))),
-    () => { drag[z] = true; },
-    moved => { drag[z] = false; if (moved) { flush(z); master.base[z] = baseFromActual(z, parseFloat(regs[`ZONE-${z}.GAIN`])); saveMaster(); } },
+  bindFader($('.fader', el), p => setZoneLevel(z, toDb(p, range(z))),
+    () => { drag[z] = true; reconcileZone(z); },
+    moved => { drag[z] = false; if (moved) { flush(z); saveMaster(); } },
     () => { const rg = range(z); return [0, 1].concat(ZONE_MARKS.filter(d => d < rg[1] && d > rg[0]).map(d => toPos(d, rg))); });
   const mb = $('.mute', el);
   if (mb) holdable(mb, () => setMute(z, regs[`ZONE-${z}.MUTE`] !== '1'));
@@ -1112,6 +1181,12 @@ function setMute(z, on) {
   cmd(`SET ZONE-${z}.MUTE ${on ? 1 : 0}`).catch(e => fail(e, `GET ZONE-${z}.MUTE`));
 }
 
+/* A zone fader sets the zone's own level; the amp gets it scaled by the master. */
+function setZoneLevel(z, db) {
+  const [lo, hi] = range(z);
+  master.base[z] = Math.round(clamp(db, lo, hi) * 10) / 10;
+  setGain(z, actualFromBase(z));
+}
 /* Volume: update the screen at once, send to the amp at most ~10 times a second. */
 function setGain(z, db) {
   const [lo, hi] = range(z);
@@ -1143,7 +1218,8 @@ function onReg(k) {
     const z = m[1], r = m[2];
     if (r === 'PRIMARY_SRC' && v === 'input') updateInputView();
     if (['NAME', 'STEREO', 'MUTE_ENABLE', 'GPIO_VC', 'GAIN_MIN', 'GAIN_MAX', 'SRC'].includes(r)) return scheduleRender();
-    if (r === 'GAIN' && (drag[z] || drag.M || Date.now() - (lastLocal[z] || 0) < 800)) { setTimeout(() => { if (!drag[z] && !drag.M) updateZone(z); }, 850); return; }
+    if (r === 'GAIN' && (drag[z] || drag.M || Date.now() - (lastLocal[z] || 0) < 800)) { setTimeout(() => { if (!drag[z] && !drag.M) { reconcileZone(z); updateZone(z); } }, 850); return; }
+    if (r === 'GAIN') reconcileZone(z);   // changed elsewhere (wall controller, amp's web page, another screen)
     return updateZone(z);
   }
   m = k.match(/^IN-(\d+)\.(\w+)$/);
@@ -1180,6 +1256,7 @@ function openModal() {
   $('#mNote').textContent = 'Pick an input, then hold Confirm.';
   $('#mOk').disabled = true;
   $('#modal').hidden = false;
+  applyHx();
 }
 const closeModal = () => { $('#modal').hidden = true; };
 $('#mList').onclick = e => {
@@ -1493,7 +1570,11 @@ $('#haptics').onchange = e => {
   hapticsOn = e.target.checked;
   try { localStorage.setItem('pzhaptics', hapticsOn ? '1' : '0'); } catch (_) {}
   haptic('strong');
+  applyHx();
 };
+applyHx();
+// Belt and braces for iOS: no text selection starting anywhere on the control surface.
+['#main', '#inputs', '#wheel'].forEach(s => $(s).addEventListener('selectstart', e => e.preventDefault()));
 
 window.addEventListener('hashchange', render);
 document.addEventListener('visibilitychange', () => {

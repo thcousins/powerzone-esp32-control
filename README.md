@@ -6,7 +6,7 @@ A simple, touch-friendly control page for **Blaze / Sonance PowerZone Connect** 
 
 ### Master
 
-The first fader is always the **Master** (0–100 %). It scales every zone in proportion to its own level and remembers the balance, so returning to 100 % restores each zone exactly. **Mute all** remembers which zones were already muted. **Change input for all zones** opens a picker; hold **Confirm** to apply.
+The first fader is always the **Master** (0–120 %, with 100 % at five-sixths of the travel; double-tap its knob to return to 100 %). It turns the whole venue up or down: each zone fader stays where it is and shows that zone's own level, while the amp plays it scaled by the master. A small purple marker on each zone's rail shows where it is actually playing. Above 100 % a zone can only rise as far as its maximum or volume cap. Back at 100 %, every zone plays exactly at its own level. **Mute all** remembers which zones were already muted. **Change input for all zones** opens a picker; hold **Confirm** to apply.
 
 The master's state is stored on the amplifier (in the integrator field `SETUP.SYSTEM.CUSTOM1`), so every screen shows the same master level.
 
@@ -40,7 +40,7 @@ Settings → **Demo mode** runs a simulated 8-zone amplifier inside the page, wi
 
 All zones fit across the screen on tablets and on phones in landscape, which get a compact layout. On phones in portrait, scroll sideways with the knurled wheel under the faders, or by dragging a card or an empty part of a fader rail (never from a knob or button, so scrolling can't change anything).
 
-**Haptic feedback** (Settings, per device) gives small vibrations on Mute, the faders and the wheel. It works on Android; iOS Safari currently gives no haptics. iPads in portrait are asked to turn sideways (with a "continue in portrait" option). Use **Add to Home Screen** for a full-screen app: Android opens it in landscape automatically.
+**Haptic feedback** (Settings, per device) gives small vibrations on Mute, the faders and the wheel. On Android the faders also tick at each mark. On iPhone and iPad (iOS 17.4 or later), an invisible native switch is laid over each button and fader knob, so a tap gives the system haptic; iOS doesn't allow haptics during a drag. iPads in portrait are asked to turn sideways (with a "continue in portrait" option). Use **Add to Home Screen** for a full-screen app: Android opens it in landscape automatically.
 
 ## How it works
 

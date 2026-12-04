@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1 (2026-12-04)
+
+**Master fader**
+- Range is now 0–120 %, with 100 % at five-sixths of the travel and a small detent there. Double-tap the knob to return to 100 %.
+- Zone faders no longer move with the master. Each shows the zone's own level; the amp plays it scaled by the master, and a purple marker on the rail shows the actual level.
+- Stands out more: lighter panel with a bright border and glow, a highlighted 100 % mark.
+
+**Faders**
+- New brushed-aluminium knobs with an engraved centre line; the knob lifts slightly while held.
+- iOS: the labels beside the faders can no longer be selected, and long-press callouts are off across the control surface.
+
+**Haptics**
+- iPhone and iPad: buttons and fader knobs now give a haptic on tap, using a native switch laid invisibly over each control. iOS doesn't allow haptics during a drag.
+
 ## 1.0 (2026-12-03)
 
 First release.
