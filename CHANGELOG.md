@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.1 (2026-12-05)
+## 1.2 (2026-12-05)
 
 **Layout**
 - Each fader's rail now sits on the centre line of its card. The output/speaker label is on the left and the scale on the right, with equal space either side.
