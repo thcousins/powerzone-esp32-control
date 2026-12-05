@@ -1,8 +1,8 @@
 // GENERATED FILE - do not edit. Edit VERSION and the files in web/, then run tools/build_page.py
 #pragma once
 
-#define APP_VERSION "1.2"
-#define PAGE_ETAG "d0f782a6e5d7"
+#define APP_VERSION "1.3"
+#define PAGE_ETAG "4ec5dd45aa24"
 
 static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 <html lang="en">
@@ -420,7 +420,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
    SETUP.SYSTEM.CUSTOM1 so every screen shares it. */
 'use strict';
 // Stamped from the VERSION file by tools/build_page.py; shows "dev" when the file is opened unbuilt.
-const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.2');
+const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.3');
 const LETTERS = 'ABCDEFGH';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];

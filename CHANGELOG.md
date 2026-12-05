@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2 (2026-12-05)
+## 1.3 (2026-12-05)
 
 Update the firmware and the page together: the new page needs the new firmware to save settings.
 
@@ -30,13 +30,15 @@ Update the firmware and the page together: the new page needs the new firmware t
 - Demo mode is at the bottom, followed by **Advanced options** (tap to open), which holds the power settings and Change Wi‑Fi network.
 - Typing in Settings while the amplifier was unreachable was wiped every few seconds by the reconnect attempts. Fixed.
 
+**Development**
+- `node tools/test_master.mjs` checks the master fader and zone level maths.
+
+## 1.2 (2026-12-05)
+
 **Layout**
 - Each fader's rail now sits on the centre line of its card. The output/speaker label is on the left and the scale on the right, with equal space either side.
 - Nothing hangs over the edge of a card any more. On narrow cards (phones, iPad, landscape) the knob is a little slimmer and the scale tighter. Stereo zones' two-line labels are set slightly smaller so both lines fit.
 - When you scroll to the last fader, the gap on its right now matches the gap to the left of the master.
-
-**Development**
-- `node tools/test_master.mjs` checks the master fader and zone level maths.
 
 ## 1.1 (2026-12-04)
 
