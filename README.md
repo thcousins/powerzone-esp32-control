@@ -2,7 +2,7 @@
 
 A simple, touch-friendly control page for **Blaze / Sonance PowerZone Connect** amplifiers, hosted on an ESP32.
 
-**Version 1.5.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
+**Version 1.6.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
 
 ### Master
 
@@ -24,7 +24,7 @@ Along the bottom, a mini **level meter for every input** shows which sources hav
 
 ### Power: set the amp's Auto-on mode correctly
 
-Set the amplifier's **Auto on** mode to **Audio** (wakes when music starts) or **Network only**, in Settings → Advanced options → Power on this page or in the amp's own web page. Avoid the **Eco** modes: they switch the amp's network off in standby, so this page can't reach it until it wakes by itself. A banner shows when the amp is in standby or can't be reached.
+Set the amplifier's **Auto on** mode to **Audio** (wakes when music starts) or **Network only**, in Settings → Advanced options → Power on this page or in the amp's own web page. Avoid the **Eco** modes: they switch the amp's network off in standby, so this page can't reach it until it wakes by itself. A banner shows when the amp is in standby or can't be reached. In standby the banner has a **Wake up** button that switches the amp on over the network (this needs Audio or Network only mode; in the Eco modes the amp can't be reached while asleep). With no audio playing, the amp goes back to standby after its standby time.
 
 ### Fast start
 

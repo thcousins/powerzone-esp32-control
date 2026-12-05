@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6 (2026-12-05)
+
+- The standby banner has a **Wake up** button that switches the amplifier on over the network. It works in the Audio and Network only power modes. In the Eco modes the amplifier's network is off while it sleeps, so nothing can reach it.
+
 ## 1.5 (2026-12-05)
 
 - Haptic feedback is removed. iOS Safari no longer gives web pages a dependable way to make the phone tick, so the feature, its Settings switch and the iOS workarounds it needed are gone. The scroll wheel still moves one fader per notch, silently.

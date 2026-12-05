@@ -1,8 +1,8 @@
 // GENERATED FILE - do not edit. Edit VERSION and the files in web/, then run tools/build_page.py
 #pragma once
 
-#define APP_VERSION "1.5"
-#define PAGE_ETAG "e3320ca42164"
+#define APP_VERSION "1.6"
+#define PAGE_ETAG "92236d23429a"
 
 static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 <html lang="en">
@@ -195,6 +195,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
 dialog.sheet{color:var(--text)}dialog::backdrop{background:#000a}
 #mOk{background:#6f5fe0;color:#fff;min-width:170px}
 
+.banner .btn{height:32px;padding:0 12px;margin-left:10px;font-size:14px;vertical-align:middle}
 .banner{position:fixed;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translateX(-50%);z-index:15;background:#3d3112;color:#ffd98a;border:1px solid #6b5420;padding:8px 14px;border-radius:10px;font-size:14px;max-width:calc(100% - 32px);text-align:center;box-shadow:0 4px 16px #0008}
 .toast{position:fixed;left:50%;bottom:90px;transform:translate(-50%,20px);background:#2a2f34;color:var(--text);padding:10px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.2s;max-width:calc(100% - 32px);z-index:30;box-shadow:0 4px 16px #0008}
 .toast.show{opacity:1;transform:translate(-50%,0)}.toast.bad{background:#5a1f22}
@@ -393,7 +394,7 @@ dialog.sheet{color:var(--text)}dialog::backdrop{background:#000a}
     <div class="row"><button id="mCancel" class="btn ghost" type="button">Cancel</button><button id="mOk" class="btn hold" type="button" disabled>Hold to confirm</button></div>
   </div>
 </div>
-<div id="banner" class="banner" role="status" hidden></div>
+<div id="banner" class="banner" role="status" hidden><span id="bannerText"></span><button id="wake" class="btn" type="button" hidden>Wake up</button></div>
 <div id="rotate" class="rotate">
   <div class="tab" aria-hidden="true"></div>
   <p>Turn your iPad sideways to see all the zones.</p>
@@ -417,7 +418,7 @@ dialog.sheet{color:var(--text)}dialog::backdrop{background:#000a}
    SETUP.SYSTEM.CUSTOM1 so every screen shares it. */
 'use strict';
 // Stamped from the VERSION file by tools/build_page.py; shows "dev" when the file is opened unbuilt.
-const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.5');
+const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.6');
 const LETTERS = 'ABCDEFGH';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1236,10 +1237,19 @@ function updatePower() {
   const bn = $('#banner');
   const lost = !ready && failCount > 1 && cached;
   bn.hidden = !(view() === 'main' && (lost || st === 'STANDBY' || st === 'STANDBY_FORCED'));
-  bn.textContent = lost ? UNREACHABLE
+  $('#bannerText').textContent = lost ? UNREACHABLE
     : st === 'STANDBY_FORCED' ? 'Amplifier is in protection standby (overheating or a fault). Check the amp.'
     : 'Amplifier is in standby. It will wake when audio starts playing.';
+  $('#wake').hidden = st !== 'STANDBY';   // not in protection standby, and not when the amp can't be reached at all
 }
+// Wake the amp from standby over the network (it stays reachable in the Audio and Network power modes).
+$('#wake').onclick = () => {
+  const b = $('#wake'); b.disabled = true; b.textContent = 'Waking…';
+  cmd('POWER_ON')
+    .then(() => cmd('GET SYSTEM.STATUS.STATE'))   // the new state also arrives by subscription; this makes sure
+    .catch(e => fail(e))
+    .finally(() => { b.disabled = false; b.textContent = 'Wake up'; updatePower(); });
+};
 
 /* ---------- change input for all zones ---------- */
 let mSel = null;
