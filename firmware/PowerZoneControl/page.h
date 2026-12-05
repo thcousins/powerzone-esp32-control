@@ -1,8 +1,8 @@
 // GENERATED FILE - do not edit. Edit VERSION and the files in web/, then run tools/build_page.py
 #pragma once
 
-#define APP_VERSION "1.4"
-#define PAGE_ETAG "ecc0d5813f1c"
+#define APP_VERSION "1.5"
+#define PAGE_ETAG "e3320ca42164"
 
 static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 <html lang="en">
@@ -92,12 +92,6 @@ main{overflow:auto;padding:12px 16px;touch-action:pan-y}   /* sideways drags are
 .thumb span{display:none;position:relative;z-index:1;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 1px 0 rgba(255,255,255,.55)}
 /* where the zone is actually playing when the master isn't at 100 % */
 .act{position:absolute;left:calc(50% - 10px);width:20px;height:3px;margin-bottom:-1.5px;border-radius:2px;background:var(--master);box-shadow:0 0 6px var(--master);pointer-events:none;transition:bottom .1s}
-/* iOS haptics: an invisible native switch over the control, toggled by the real tap */
-.hx{position:absolute;top:0;left:0;width:100%;height:100%;margin:0;padding:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;border-radius:inherit;z-index:2}
-.hx>input{position:absolute;left:0;top:0;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
-:disabled>.hx{display:none}
-.mute,.allbtn,.cog,.seg button,.mlist button,.sbtn,#inZero,#mOk{position:relative}
-.thumb .hx{pointer-events:auto;top:-10px;left:-6px;width:calc(100% + 12px);height:calc(100% + 20px);touch-action:none}
 .zone.muted .db{color:var(--danger)}
 .zone.muted .fader .meter{opacity:.35}
 .zone.locked .fader{opacity:.35;pointer-events:none}
@@ -312,10 +306,6 @@ dialog.sheet{color:var(--text)}dialog::backdrop{background:#000a}
       <p class="hint" id="apiNote" hidden>Running without the ESP32, so automatic search isn't available and settings are saved in this browser only.</p>
     </div>
     <div class="field">
-      <label class="check"><input type="checkbox" id="haptics"> Haptic feedback</label>
-      <p class="hint">Small vibrations when Mute or an input's ⚙ latches, on the faders and on each step of the scroll wheel. On Android the faders also tick as they pass each mark. On iPhone and iPad, iOS only allows a tick when a finger taps: Mute and ⚙ tick as you lift your finger after they latch, and a fader knob ticks when tapped, but faders and the wheel are silent while dragging. Only affects this device.</p>
-    </div>
-    <div class="field">
       <label for="ttl">Screen title</label>
       <input id="ttl" maxlength="40" placeholder="Zone Control" style="width:100%">
     </div>
@@ -427,7 +417,7 @@ dialog.sheet{color:var(--text)}dialog::backdrop{background:#000a}
    SETUP.SYSTEM.CUSTOM1 so every screen shares it. */
 'use strict';
 // Stamped from the VERSION file by tools/build_page.py; shows "dev" when the file is opened unbuilt.
-const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.4');
+const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.5');
 const LETTERS = 'ABCDEFGH';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -968,77 +958,22 @@ function updateMaster() {
   $('.thumb span', el).textContent = Math.round(master.m * 100);
   $('.db', el).textContent = Math.round(master.m * 100) + '%';
   const mb = $('.mute', el);
-  mb.classList.toggle('on', master.mm); mb.firstChild.textContent = master.mm ? 'Unmute all' : 'Mute all';   // the label span: replacing the button's text would delete the iOS haptic overlay
+  mb.classList.toggle('on', master.mm); mb.textContent = master.mm ? 'Unmute all' : 'Mute all';
   el.classList.toggle('muted', master.mm);
 }
 
-/* ---------- haptics ----------
-   Android: the Vibration API.
-   iPhone/iPad: Safari has no Vibration API, but toggling a native "switch" checkbox
-   (<input type=checkbox switch>, Safari 17.4+) plays the system haptic. Since iOS 26.5
-   that only happens when a real finger tap toggles it (script clicks are ignored, and
-   on older iOS they only worked at random moments), so every control that should tick
-   gets an invisible <label> laid over it (.hx) with a tiny hidden switch inside: the
-   finger taps the label and WebKit forwards the trusted click to the switch, which ticks.
-   (Tapping a full-size invisible switch directly, as before, didn't tick; the label
-   overlay is the pattern that works on iOS 26.5+.) The tap must not be cancelled at
-   pointerdown and must not be pointer-captured elsewhere, so those are skipped on iOS.
-   Limits: the tick comes as the finger lifts, and never during a drag. So on iOS,
-   haptic() does nothing; instead each control lets its overlay forward the click only
-   when the tap means something (a knob tapped without moving, a hold that latched). */
-let hapticsOn = true, lastHaptic = 0;
-try { hapticsOn = localStorage.getItem('pzhaptics') !== '0'; } catch (_) {}
-const HAS_VIBRATE = typeof navigator.vibrate === 'function';
-const IOS_HX = !HAS_VIBRATE && /iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 0;
-function haptic(kind = 'tick') {   // Android only. 'tick' = light detent, 'strong' = action done
-  if (!hapticsOn || !HAS_VIBRATE) return;
-  const now = performance.now();
-  if (kind === 'tick' && now - lastHaptic < 35) return;
-  lastHaptic = now;
-  try { navigator.vibrate(kind === 'strong' ? 28 : 8); } catch (_) {}
-}
-// iOS: let the overlay's tap toggle (and tick) only if wanted() says so at that moment.
-function hxOnlyWhen(el, wanted) {
-  el.addEventListener('click', e => { if (e.target.closest('.hx') && !wanted()) e.preventDefault(); }, true);   // cancels the label's forwarding: no tick
-}
-// Run fn once the finger has lifted and its click has toggled the overlay: hiding the control
-// before then (e.g. opening another page) would lose the iOS tick. Falls back after 1.5 s.
-function afterTap(fn) {
-  let done = false;
-  const go = () => { if (done) return; done = true; window.removeEventListener('click', go, true); setTimeout(fn, 0); };
-  window.addEventListener('click', go, true);
-  setTimeout(go, 1500);
-}
-// Lay (or remove) the invisible switches over every tappable control on screen.
-const HX_SEL = '.mute, .allbtn, #inputs .cog, .fader .thumb, #mOk, #mList button, #sens button, .sbtn, #inZero, #wifiForget';
-function applyHx() {
-  if (!IOS_HX) return;
-  if (!hapticsOn) { $$('.hx').forEach(i => i.remove()); return; }
-  $$(HX_SEL).forEach(el => {
-    if (el.querySelector(':scope > .hx')) return;
-    const l = document.createElement('label'), i = document.createElement('input');
-    l.className = 'hx'; l.setAttribute('aria-hidden', 'true');
-    i.type = 'checkbox'; i.setAttribute('switch', ''); i.tabIndex = -1;
-    i.addEventListener('click', e => e.stopPropagation());   // the forwarded click must not run the control's own click handler a second time
-    l.appendChild(i); el.appendChild(l);
-  });
-}
-/* ---------- hold-to-activate ----------
-   One click when the hold latches: at that moment on Android, as the finger lifts on iOS. */
+/* ---------- hold-to-activate ---------- */
 function holdable(el, onDone, ms = HOLD_MS) {
-  let t = null, sx = 0, sy = 0, latched = false;
-  hxOnlyWhen(el, () => latched);
+  let t = null, sx = 0, sy = 0;
   const start = e => {
     if (el.disabled) return;
-    if (e.cancelable && !IOS_HX) e.preventDefault();   // on iOS that could cancel the tap the haptic needs (CSS already stops selection and callouts)
+    if (e.cancelable) e.preventDefault();
     sx = e.clientX || 0; sy = e.clientY || 0;
-    latched = false;
     el.classList.add('pressing');
     clearTimeout(t);
     t = setTimeout(() => {
-      t = null; latched = true; el.classList.remove('pressing'); el.classList.add('done');
+      t = null; el.classList.remove('pressing'); el.classList.add('done');
       setTimeout(() => el.classList.remove('done'), 300);
-      haptic('strong');
       onDone();
     }, ms);
   };
@@ -1097,8 +1032,7 @@ function renderInputs() {
       <span class="clip" data-clip="${ch.map(c => `IN-${c}.DYN.CLIP`).join(' ')}"></span>
       <button class="cog hold" type="button" data-in="${id}" title="Hold to adjust" aria-label="Hold to adjust ${esc(inName(id))}">⚙</button></div>`;
   }).join('');
-  $$('#inputs .cog').forEach(b => holdable(b, () => afterTap(() => { location.hash = '#input-' + b.dataset.in; })));
-  applyHx();
+  $$('#inputs .cog').forEach(b => holdable(b, () => { location.hash = '#input-' + b.dataset.in; }));
 }
 
 function masterCard() {
@@ -1113,7 +1047,7 @@ function masterCard() {
         <div class="thumb"><span></span></div>
       </div>
     </div>
-    <button class="mute hold" type="button" title="Hold to mute or unmute every zone"><span>Mute all</span></button>
+    <button class="mute hold" type="button" title="Hold to mute or unmute every zone">Mute all</button>
     <button class="srcbtn allbtn" type="button"><span class="srclbl lfull" style="white-space:normal">Change input for all zones</span><span class="srclbl lshort">Change all</span></button>
   </section>`;
 }
@@ -1131,7 +1065,7 @@ function zoneCard(z) {
         <div class="thumb"><span></span></div>
       </div>
     </div>
-    ${regs[`ZONE-${z}.MUTE_ENABLE`] === '0' ? '<div class="mute-ph"></div>' : '<button class="mute hold" type="button" title="Hold to mute or unmute"><span>Mute</span></button>'}
+    ${regs[`ZONE-${z}.MUTE_ENABLE`] === '0' ? '<div class="mute-ph"></div>' : '<button class="mute hold" type="button" title="Hold to mute or unmute">Mute</button>'}
     <div class="srcbtn"><span class="srclbl"></span><select class="src" aria-label="${n} source">${zoneOptions(z)}</select></div>
   </section>`;
 }
@@ -1156,7 +1090,6 @@ function renderMain() {
   box.innerHTML = masterCard() + vis.map(zoneCard).join('');
   bindMaster(); updateMaster();
   vis.forEach(z => { bindZone(z); updateZone(z); });
-  applyHx();
   requestAnimationFrame(updateWheel);
 }
 
@@ -1177,7 +1110,7 @@ function updateZone(z) {
   $('.db', el).title = isFinite(gv) && !act.hidden ? `Playing at ${gv <= -80 ? 'off' : gv.toFixed(1) + ' dB'} (master ${Math.round(master.m * 100)} %)` : '';
   $('.fader', el).setAttribute('aria-valuetext', $('.db', el).textContent + ($('.db', el).title ? ', ' + $('.db', el).title : ''));
   const mb = $('.mute', el);
-  if (mb) { mb.classList.toggle('on', muted); mb.firstChild.textContent = muted ? 'Unmute' : 'Mute'; }
+  if (mb) { mb.classList.toggle('on', muted); mb.textContent = muted ? 'Unmute' : 'Mute'; }
   const s = $('.src', el), v = regs[`ZONE-${z}.PRIMARY_SRC`];
   $('.srclbl', el).textContent = v != null ? srcName(v) : '–';
   if (s && v != null && document.activeElement !== s) {
@@ -1185,34 +1118,22 @@ function updateZone(z) {
   }
 }
 
-// marks(): fader positions (0..1) that give a haptic tick when the fader passes them
 // Only the knob moves a fader: a touch above or below it is ignored, and the knob
 // follows the finger from where it was grabbed (no jump on touch).
 const KNOB_SLOP = 10;   // px of extra grab area above and below the knob
-function bindFader(f, onPos, onStart, onEnd, marks) {
-  let id = null, lastP = null, grabOff = 0, moved = false, y0 = 0, travel = 0;
-  // iOS can only tick on a tap: a knob tapped without moving ticks, a drag stays silent
-  // (before, small nudges counted as taps and ticked, bigger drags didn't: it felt random).
-  hxOnlyWhen(f, () => travel < 6);
+function bindFader(f, onPos, onStart, onEnd) {
+  let id = null, grabOff = 0, moved = false;
   const move = e => {
-    travel = Math.max(travel, Math.abs(e.clientY - y0));
     const r = f.getBoundingClientRect();
-    const p = clamp(1 - (e.clientY - grabOff - r.top) / r.height, 0, 1);
-    if (lastP !== null && p !== lastP && marks && marks().some(m => (lastP < m && p >= m) || (lastP > m && p <= m))) haptic('tick');
-    lastP = p;
-    onPos(p);
+    onPos(clamp(1 - (e.clientY - grabOff - r.top) / r.height, 0, 1));
   };
   f.addEventListener('pointerdown', e => {
     if (id !== null) return;
     const t = $('.thumb', f).getBoundingClientRect();
     if (e.clientY < t.top - KNOB_SLOP || e.clientY > t.bottom + KNOB_SLOP) return;   // not on the knob
-    id = e.pointerId; f.classList.add('active');
-    if (!IOS_HX) f.setPointerCapture(id);   // iOS touches stay with the knob anyway; capturing could steal the tap the haptic needs
+    id = e.pointerId; f.setPointerCapture(id); f.classList.add('active');
     grabOff = e.clientY - (t.top + t.height / 2);
-    haptic('tick');
-    lastP = null; moved = false; y0 = e.clientY; travel = 0;
-    const r = f.getBoundingClientRect();
-    lastP = clamp(1 - (e.clientY - grabOff - r.top) / r.height, 0, 1);
+    moved = false;
     onStart && onStart();
   });
   f.addEventListener('pointermove', e => { if (e.pointerId === id) { moved = true; move(e); } });
@@ -1228,10 +1149,9 @@ function bindMaster() {
       drag.M = false;
       if (moved) { masterTapAt = 0; setMaster(master.m / M_MAX, true); saveMaster(); return; }
       const now = performance.now();   // double-tap the knob: back to 100 %
-      if (now - masterTapAt < 400) { masterTapAt = 0; setMaster(1 / M_MAX, true); saveMaster(); haptic('strong'); }
+      if (now - masterTapAt < 400) { masterTapAt = 0; setMaster(1 / M_MAX, true); saveMaster(); }
       else masterTapAt = now;
-    },
-    () => MASTER_MARKS.map(v => v / 100 / M_MAX));
+    });
   holdable($('.mute', el), toggleMasterMute);
   $('.allbtn', el).onclick = openModal;
 }
@@ -1239,8 +1159,7 @@ function bindZone(z) {
   const el = card(z);
   bindFader($('.fader', el), p => setZoneLevel(z, toDb(p, range(z))),
     () => { drag[z] = true; reconcileZone(z); },
-    moved => { drag[z] = false; if (moved) { flush(z); saveMaster(); } },
-    () => { const rg = range(z); return [0, 1].concat(ZONE_MARKS.filter(d => d < rg[1] && d > rg[0]).map(d => toPos(d, rg))); });
+    moved => { drag[z] = false; if (moved) { flush(z); saveMaster(); } });
   const mb = $('.mute', el);
   if (mb) holdable(mb, () => setMute(z, regs[`ZONE-${z}.MUTE`] !== '1'));
   $('.src', el).onchange = e => {
@@ -1330,7 +1249,6 @@ function openModal() {
   $('#mNote').textContent = 'Pick an input, then hold Confirm.';
   $('#mOk').disabled = true;
   $('#modal').hidden = false;
-  applyHx();
 }
 const closeModal = () => { $('#modal').hidden = true; };
 $('#mList').onclick = e => {
@@ -1428,9 +1346,9 @@ function opts(list, cur) {
   return (has || cur == null ? '' : `<option value="${esc(cur)}">${esc(cur)}</option>`) +
     list.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('');
 }
-/* Save lights up only when the form differs from what was loaded (Haptics and Demo apply at once, so
-   they don't count). The page re-renders on every reconnect attempt: that must not wipe unsaved edits. */
-const formState = () => JSON.stringify($$('#settingsView input:not(#haptics):not(#demo), #settingsView select')
+/* Save lights up only when the form differs from what was loaded (Demo applies at once, so
+   it doesn't count). The page re-renders on every reconnect attempt: that must not wipe unsaved edits. */
+const formState = () => JSON.stringify($$('#settingsView input:not(#demo), #settingsView select')
   .map(e => e.type === 'checkbox' ? e.checked : e.value));
 let loadedForm = '';   // '' = not showing the settings page
 function markDirty() { $('#save').disabled = formState() === loadedForm; }
@@ -1562,7 +1480,7 @@ function updateWheel() {
 }
 (() => {
   const w = $('#wheel'), m = $('#main');
-  let raf = 0, lastCard = -1;
+  let raf = 0;
   const cards = () => $$('#zones .zone');
   const overflows = () => m.scrollWidth > m.clientWidth + 2;
   const firstCard = () => {   // index of the card nearest the left edge
@@ -1570,7 +1488,6 @@ function updateWheel() {
     cards().forEach((c, i) => { const d = Math.abs(c.getBoundingClientRect().left - left); if (d < bd) { bd = d; best = i; } });
     return best;
   };
-  const detent = () => { const i = firstCard(); if (i !== lastCard) { if (lastCard >= 0) haptic('tick'); lastCard = i; } };
   const snap = () => {
     const cs = cards(); if (!cs.length) return;
     const c = cs[firstCard()], max = m.scrollWidth - m.clientWidth;
@@ -1582,19 +1499,18 @@ function updateWheel() {
   function dragScroller(gain) {
     let lastX = 0, lastT = 0, vel = 0;
     return {
-      start(x) { cancelAnimationFrame(raf); raf = 0; lastX = x; lastT = performance.now(); vel = 0; lastCard = firstCard(); },
+      start(x) { cancelAnimationFrame(raf); raf = 0; lastX = x; lastT = performance.now(); vel = 0; },
       move(x) {
         const now = performance.now(), dx = x - lastX, dt = Math.max(1, now - lastT);
         m.scrollLeft -= dx * gain;
         vel = 0.75 * (dx / dt) + 0.25 * vel;
         lastX = x; lastT = now;
-        detent();
       },
       end() {   // keep moving after release, slowing down, then settle on a card
         let v = performance.now() - lastT > 80 ? 0 : vel * 16;
         const step = () => {
           const before = m.scrollLeft;
-          m.scrollLeft -= v * gain; v *= 0.93; detent();
+          m.scrollLeft -= v * gain; v *= 0.93;
           if (Math.abs(v) < 0.5 || m.scrollLeft === before) { raf = 0; snap(); return; }
           raf = requestAnimationFrame(step);
         };
@@ -1603,7 +1519,7 @@ function updateWheel() {
     };
   }
 
-  // The wheel turns in notches: each notch moves exactly one fader, with a tick. A notch is one
+  // The wheel turns in notches: each notch moves exactly one fader. A notch is one
   // fader's width of knurl (content moves WHEEL_GAIN times faster), so the knurl stays under the finger.
   const stops = () => {   // scroll position that puts each card at the left, up to the first that reaches the end
     const max = m.scrollWidth - m.clientWidth, base = m.scrollLeft - m.getBoundingClientRect().left - 16, out = [];
@@ -1617,14 +1533,13 @@ function updateWheel() {
     cancelAnimationFrame(raf); raf = 0;
     wstops = stops(); if (!wstops.length) return;
     notch = Math.max(24, ((wstops[1] ?? wstops[0] + 100) - wstops[0]) / WHEEL_GAIN);
-    wx0 = e.clientX; wi0 = wi = lastCard = Math.min(firstCard(), wstops.length - 1);
+    wx0 = e.clientX; wi0 = wi = Math.min(firstCard(), wstops.length - 1);
   });
   w.addEventListener('pointermove', e => {
     if (e.pointerId !== wid || !wstops.length) return;
     const i = clamp(wi0 - Math.round((e.clientX - wx0) / notch), 0, wstops.length - 1);   // drag right = earlier faders, like the cards
     if (i === wi) return;
-    wi = lastCard = i;
-    haptic('tick');
+    wi = i;
     m.scrollTo({left: wstops[i], behavior: 'smooth'});
   });
   const wend = e => { if (e.pointerId !== wid) return; wid = null; w.classList.remove('active'); };
@@ -1671,14 +1586,6 @@ function updateWheel() {
 })();
 
 $('#ver').textContent = 'v' + APP_VERSION;
-$('#haptics').checked = hapticsOn;
-$('#haptics').onchange = e => {
-  hapticsOn = e.target.checked;
-  try { localStorage.setItem('pzhaptics', hapticsOn ? '1' : '0'); } catch (_) {}
-  haptic('strong');
-  applyHx();
-};
-applyHx();
 // Belt and braces for iOS: no text selection starting anywhere on the control surface.
 ['#main', '#inputs', '#wheel'].forEach(s => $(s).addEventListener('selectstart', e => e.preventDefault()));
 

@@ -2,7 +2,7 @@
 
 A simple, touch-friendly control page for **Blaze / Sonance PowerZone Connect** amplifiers, hosted on an ESP32.
 
-**Version 1.4.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
+**Version 1.5.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
 
 ### Master
 
@@ -42,7 +42,7 @@ All zones fit across the screen on tablets and on phones in landscape, which get
 
 The knurled wheel turns in notches: each notch moves exactly one fader across.
 
-**Haptic feedback** (Settings, per device) gives a click when Mute or an input's ⚙ latches, on the faders and on each notch of the wheel. On Android the faders also tick at each mark. On iPhone and iPad (iOS 17.4 or later), iOS only allows a haptic when a finger taps: an invisible label with a tiny native switch inside is laid over each button and fader knob, so Mute and ⚙ click as your finger lifts after they latch, and a knob clicks when tapped. iOS doesn't allow haptics during a drag, so faders and the wheel are silent there. iPads in portrait are asked to turn sideways (with a "continue in portrait" option). Use **Add to Home Screen** for a full-screen app: Android opens it in landscape automatically.
+iPads in portrait are asked to turn sideways (with a "continue in portrait" option). Use **Add to Home Screen** for a full-screen app: Android opens it in landscape automatically.
 
 ## How it works
 

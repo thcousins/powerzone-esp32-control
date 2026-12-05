@@ -22,7 +22,7 @@ const src = `
   let regs = {}, zones = [], outs = [], inactive = {}, master = {m: 1, mm: false, base: {}, pm: {}};
   const caps = {};
   const Z = z => (caps[z] = caps[z] || {});
-  ${slice('/* ---------- model helpers', '/* ---------- haptics')}
+  ${slice('/* ---------- model helpers', '/* ---------- hold-to-activate')}
   globalThis.T = {parseCustom, customString, actualFromBase, baseFromActual, reconcileZone, range, toPos, toDb,
     caps, get master() { return master; }, set master(v) { master = v; },
     setZones(z) { zones = z; }, regs: () => regs};

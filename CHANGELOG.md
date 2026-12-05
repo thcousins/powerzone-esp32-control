@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5 (2026-12-05)
+
+- Haptic feedback is removed. iOS Safari no longer gives web pages a dependable way to make the phone tick, so the feature, its Settings switch and the iOS workarounds it needed are gone. The scroll wheel still moves one fader per notch, silently.
+
 ## 1.4 (2026-12-05)
 
 **Haptics (iPhone and iPad)**
