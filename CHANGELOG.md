@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4 (2026-12-05)
+
+**Haptics (iPhone and iPad)**
+- Ticks didn't work at all in 1.3. Each control now gets an invisible label over it with a tiny hidden switch inside: the finger taps the label and iOS forwards the tap to the switch, which ticks. This is the pattern that works on iOS 26.5 and later; tapping a full-size invisible switch directly, as before, didn't.
+- On iOS the hold buttons no longer cancel the start of the touch, and fader knobs no longer capture the touch, as either could swallow the tap that makes the tick.
+
+**Settings**
+- Cancel is gone. Save lights up when something has changed; pressing it saves and stays on Settings, and Save greys out again.
+- Back with unsaved changes asks "Changes made. Are you sure you want to go back?" with Yes and No.
+
 ## 1.3 (2026-12-05)
 
 Update the firmware and the page together: the new page needs the new firmware to save settings.

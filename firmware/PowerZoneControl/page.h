@@ -1,8 +1,8 @@
 // GENERATED FILE - do not edit. Edit VERSION and the files in web/, then run tools/build_page.py
 #pragma once
 
-#define APP_VERSION "1.3"
-#define PAGE_ETAG "4ec5dd45aa24"
+#define APP_VERSION "1.4"
+#define PAGE_ETAG "ecc0d5813f1c"
 
 static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 <html lang="en">
@@ -93,7 +93,9 @@ main{overflow:auto;padding:12px 16px;touch-action:pan-y}   /* sideways drags are
 /* where the zone is actually playing when the master isn't at 100 % */
 .act{position:absolute;left:calc(50% - 10px);width:20px;height:3px;margin-bottom:-1.5px;border-radius:2px;background:var(--master);box-shadow:0 0 6px var(--master);pointer-events:none;transition:bottom .1s}
 /* iOS haptics: an invisible native switch over the control, toggled by the real tap */
-.hx{position:absolute;top:0;left:0;width:100%;height:100%;margin:0;padding:0;opacity:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;z-index:2}
+.hx{position:absolute;top:0;left:0;width:100%;height:100%;margin:0;padding:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;border-radius:inherit;z-index:2}
+.hx>input{position:absolute;left:0;top:0;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
+:disabled>.hx{display:none}
 .mute,.allbtn,.cog,.seg button,.mlist button,.sbtn,#inZero,#mOk{position:relative}
 .thumb .hx{pointer-events:auto;top:-10px;left:-6px;width:calc(100% + 12px);height:calc(100% + 20px);touch-action:none}
 .zone.muted .db{color:var(--danger)}
@@ -196,6 +198,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
 .mlist button{height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card2);font-weight:600;cursor:pointer;padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mlist button.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
 .sheet .row{justify-content:flex-end;margin-top:12px}
+dialog.sheet{color:var(--text)}dialog::backdrop{background:#000a}
 #mOk{background:#6f5fe0;color:#fff;min-width:170px}
 
 .banner{position:fixed;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translateX(-50%);z-index:15;background:#3d3112;color:#ffd98a;border:1px solid #6b5420;padding:8px 14px;border-radius:10px;font-size:14px;max-width:calc(100% - 32px);text-align:center;box-shadow:0 4px 16px #0008}
@@ -299,8 +302,8 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
   <main id="main"><div id="zones"></div></main>
 
   <section id="settingsView" class="page" hidden><div class="pagein">
-    <div class="pagehead sticky"><a href="#" class="btn ghost">← Back</a><h2>Settings</h2>
-      <span class="grow"></span><a href="#" class="btn ghost">Cancel</a><button id="save" class="btn" type="button" disabled>Save</button></div>
+    <div class="pagehead sticky"><a href="#" id="setBack" class="btn ghost">← Back</a><h2>Settings</h2>
+      <span class="grow"></span><button id="save" class="btn" type="button" disabled>Save</button></div>
     <div class="field">
       <label for="ip">Amplifier IP address</label>
       <div class="row"><input id="ip" inputmode="decimal" autocomplete="off" spellcheck="false"><button id="scan" class="btn ghost" type="button">Find amplifiers</button></div>
@@ -406,6 +409,10 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
   <p>Turn your iPad sideways to see all the zones.</p>
   <button id="rotateSkip" class="btn ghost" type="button">Continue in portrait</button>
 </div>
+<dialog id="leave" class="sheet"><form method="dialog">
+  <p>Changes made. Are you sure you want to go back?</p>
+  <div class="row"><button value="no" class="btn ghost">No</button><button value="yes" class="btn">Yes</button></div>
+</form></dialog>
 <div id="toast" class="toast" role="status"></div>
 
 <script>
@@ -420,7 +427,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
    SETUP.SYSTEM.CUSTOM1 so every screen shares it. */
 'use strict';
 // Stamped from the VERSION file by tools/build_page.py; shows "dev" when the file is opened unbuilt.
-const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.3');
+const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.4');
 const LETTERS = 'ABCDEFGH';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -971,10 +978,14 @@ function updateMaster() {
    (<input type=checkbox switch>, Safari 17.4+) plays the system haptic. Since iOS 26.5
    that only happens when a real finger tap toggles it (script clicks are ignored, and
    on older iOS they only worked at random moments), so every control that should tick
-   gets a real, invisible switch laid over it (.hx). Limits: the tick comes as the
-   finger lifts, and never during a drag. So on iOS, haptic() does nothing; instead
-   each control lets its overlay toggle only when the tap means something (a knob
-   tapped without moving, a hold that latched) and cancels it otherwise. */
+   gets an invisible <label> laid over it (.hx) with a tiny hidden switch inside: the
+   finger taps the label and WebKit forwards the trusted click to the switch, which ticks.
+   (Tapping a full-size invisible switch directly, as before, didn't tick; the label
+   overlay is the pattern that works on iOS 26.5+.) The tap must not be cancelled at
+   pointerdown and must not be pointer-captured elsewhere, so those are skipped on iOS.
+   Limits: the tick comes as the finger lifts, and never during a drag. So on iOS,
+   haptic() does nothing; instead each control lets its overlay forward the click only
+   when the tap means something (a knob tapped without moving, a hold that latched). */
 let hapticsOn = true, lastHaptic = 0;
 try { hapticsOn = localStorage.getItem('pzhaptics') !== '0'; } catch (_) {}
 const HAS_VIBRATE = typeof navigator.vibrate === 'function';
@@ -988,7 +999,7 @@ function haptic(kind = 'tick') {   // Android only. 'tick' = light detent, 'stro
 }
 // iOS: let the overlay's tap toggle (and tick) only if wanted() says so at that moment.
 function hxOnlyWhen(el, wanted) {
-  el.addEventListener('click', e => { if (e.target.classList.contains('hx') && !wanted()) e.preventDefault(); }, true);
+  el.addEventListener('click', e => { if (e.target.closest('.hx') && !wanted()) e.preventDefault(); }, true);   // cancels the label's forwarding: no tick
 }
 // Run fn once the finger has lifted and its click has toggled the overlay: hiding the control
 // before then (e.g. opening another page) would lose the iOS tick. Falls back after 1.5 s.
@@ -1005,10 +1016,11 @@ function applyHx() {
   if (!hapticsOn) { $$('.hx').forEach(i => i.remove()); return; }
   $$(HX_SEL).forEach(el => {
     if (el.querySelector(':scope > .hx')) return;
-    const i = document.createElement('input');
-    i.type = 'checkbox'; i.setAttribute('switch', ''); i.className = 'hx';
-    i.tabIndex = -1; i.setAttribute('aria-hidden', 'true');
-    el.appendChild(i);
+    const l = document.createElement('label'), i = document.createElement('input');
+    l.className = 'hx'; l.setAttribute('aria-hidden', 'true');
+    i.type = 'checkbox'; i.setAttribute('switch', ''); i.tabIndex = -1;
+    i.addEventListener('click', e => e.stopPropagation());   // the forwarded click must not run the control's own click handler a second time
+    l.appendChild(i); el.appendChild(l);
   });
 }
 /* ---------- hold-to-activate ----------
@@ -1018,7 +1030,7 @@ function holdable(el, onDone, ms = HOLD_MS) {
   hxOnlyWhen(el, () => latched);
   const start = e => {
     if (el.disabled) return;
-    if (e.cancelable) e.preventDefault();
+    if (e.cancelable && !IOS_HX) e.preventDefault();   // on iOS that could cancel the tap the haptic needs (CSS already stops selection and callouts)
     sx = e.clientX || 0; sy = e.clientY || 0;
     latched = false;
     el.classList.add('pressing');
@@ -1058,7 +1070,7 @@ function scheduleRender() {
 function render() {
   const v = view();
   document.body.dataset.view = v;
-  if (v !== 'settings') loadedForm = '';   // leaving Settings (Back, Cancel or Save) discards unsaved edits
+  if (v !== 'settings') loadedForm = '';   // leaving Settings discards unsaved edits (Back asks first)
   const title = U().title || 'Zone Control';
   document.title = title; $('#title').textContent = title;
   $('#demoTag').hidden = !demoMode;
@@ -1194,7 +1206,8 @@ function bindFader(f, onPos, onStart, onEnd, marks) {
     if (id !== null) return;
     const t = $('.thumb', f).getBoundingClientRect();
     if (e.clientY < t.top - KNOB_SLOP || e.clientY > t.bottom + KNOB_SLOP) return;   // not on the knob
-    id = e.pointerId; f.setPointerCapture(id); f.classList.add('active');
+    id = e.pointerId; f.classList.add('active');
+    if (!IOS_HX) f.setPointerCapture(id);   // iOS touches stay with the knob anyway; capturing could steal the tap the haptic needs
     grabOff = e.clientY - (t.top + t.height / 2);
     haptic('tick');
     lastP = null; moved = false; y0 = e.clientY; travel = 0;
@@ -1503,21 +1516,30 @@ $('#save').onclick = async () => {
     const capEl = $('.zc', tr);
     if (capEl) { const v = capEl.value.trim(); if (v === '' || !isFinite(parseFloat(v))) delete c.cap; else c.cap = clamp(parseFloat(v), -80, 0); }
     const nEl = $('.zn', tr), n = nEl.value.replace(/"/g, '').trim().slice(0, 32);
-    if (!nEl.disabled && n && n !== regs[`ZONE-${z}.NAME`]) ampCmds.push(`SET ZONE-${z}.NAME "${n}"`);
+    if (!nEl.disabled && n && n !== regs[`ZONE-${z}.NAME`]) { ampCmds.push(`SET ZONE-${z}.NAME "${n}"`); regs[`ZONE-${z}.NAME`] = n; }
   });
   $$('#inRows tr[data-i]').forEach(tr => { I(tr.dataset.i).hide = !$('.is', tr).checked; });
   if (ready) {
     [['#pMode', 'SETUP.POWER.POWER_ON'], ['#pStandby', 'SETUP.POWER.STANDBY_TIME'], ['#pMute', 'SETUP.POWER.MUTE_TIME']].forEach(([s, r]) => {
       const v = $(s).value;
-      if (v !== '' && v !== regs[r]) ampCmds.push(`SET ${r} ${v}`);
+      if (v !== '' && v !== regs[r]) { ampCmds.push(`SET ${r} ${v}`); regs[r] = v; }
     });
   }
   try { await saveCfg(); } catch (e) { return toast(e.message, true); }
-  ampCmds.forEach(c => cmd(c).then(() => cmd('GET ' + c.split(' ')[1]).catch(() => {}), e => fail(e)));
+  // shown as saved straight away (regs updated above); the amp's answer, or a failure, corrects them
+  ampCmds.forEach(c => { const get = 'GET ' + c.split(' ')[1]; cmd(c).then(() => cmd(get).catch(() => {}), e => fail(e, get)); });
   toast('Settings saved');
-  location.hash = '';
+  loadedForm = '';   // stay on Settings: re-render from what was saved, so Save greys out and Back needs no question
   if (cfg.ampIp !== oldIp || !wsOpen) connect(); else render();
 };
+// Back with unsaved changes asks first (Save is lit only when something changed).
+$('#setBack').onclick = e => {
+  if ($('#save').disabled) return;
+  e.preventDefault();
+  $('#leave').returnValue = '';
+  $('#leave').showModal();
+};
+$('#leave').onclose = () => { if ($('#leave').returnValue === 'yes') location.hash = ''; };
 
 /* ---------- misc ---------- */
 let toastTimer;
