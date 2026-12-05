@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1 (2026-12-05)
+
+**Layout**
+- Each fader's rail now sits on the centre line of its card. The output/speaker label is on the left and the scale on the right, with equal space either side.
+- Nothing hangs over the edge of a card any more. On narrow cards (phones, iPad, landscape) the knob is a little slimmer and the scale tighter. Stereo zones' two-line labels are set slightly smaller so both lines fit.
+- When you scroll to the last fader, the gap on its right now matches the gap to the left of the master.
+
 ## 1.1 (2026-12-04)
 
 **Master fader**

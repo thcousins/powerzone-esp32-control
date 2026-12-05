@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Edit VERSION and the files in web/, then run tools/build_page.py
 #pragma once
 
-#define APP_VERSION "1.1"
+#define APP_VERSION "1.1.1"
 
 static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 <html lang="en">
@@ -58,21 +58,24 @@ header h1{font-size:20px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text
 
 /* zones */
 main{overflow:auto;padding:12px 16px;touch-action:pan-y}   /* sideways drags are handled in script: only from a card or an empty rail, never from knobs or buttons */
-#zones{display:grid;grid-template-columns:repeat(var(--n,1),minmax(84px,240px));grid-template-rows:minmax(300px,1fr);justify-content:center;gap:10px;height:100%}
+#zones{display:grid;grid-template-columns:repeat(var(--n,1),minmax(84px,240px));grid-template-rows:minmax(300px,1fr);justify-content:center;gap:10px;height:100%;width:fit-content;min-width:100%}
 #zones.offline,.inputs.offline{opacity:.4;pointer-events:none}
 .empty{color:var(--muted);text-align:center;padding:40px 16px;grid-column:1/-1;align-self:start;max-width:420px;margin:0 auto}
-.zone{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 8px;display:flex;flex-direction:column;gap:6px;min-width:0;min-height:0}
+.zone{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 8px;display:flex;flex-direction:column;gap:6px;min-width:0;min-height:0;container-type:inline-size}
 .zone h2{font-size:16px;margin:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .db{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px;text-align:center;height:18px}
-.fwrap{flex:1;min-height:50px;display:flex;justify-content:center;gap:4px;margin:calc(var(--th)/2) 0}
+/* label | rail | scale. The two outer columns are always equal, so the rail sits
+   on the card's centre line; the scale marks hang into the right-hand column. */
+.fwrap{flex:1;min-height:50px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);margin:calc(var(--th)/2) 0}
 /* output / speaker info written up the side of the fader. Each line is its own
    rotated box with a fixed width, so Safari can't clip the letters. */
-.vroute{flex:none;display:flex;gap:2px;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:#7a838c}
+.vroute{justify-self:end;max-width:100%;min-height:0;overflow:hidden;margin-right:4px;display:flex;gap:2px;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:#7a838c}
 .vroute span{flex:none;display:block;writing-mode:vertical-rl;transform:rotate(180deg);width:1.5em;line-height:1.5em;max-height:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fader{position:relative;width:76px;flex:none;touch-action:none;cursor:default;--tw:40px}
+.fader{grid-column:2;position:relative;width:var(--tw);touch-action:none;cursor:default}
+.zone{--tw:40px}
 
 .fader .meter{position:absolute;left:50%;top:0;bottom:0;width:10px;margin-left:-5px}
-.mk{position:absolute;left:calc(50% + var(--tw) / 2 + 6px);transform:translateY(50%);font-size:9px;line-height:1;color:#5d656d;font-variant-numeric:tabular-nums;pointer-events:none}
+.mk{position:absolute;left:calc(100% + 6px);transform:translateY(50%);font-size:9px;line-height:1;color:#5d656d;font-variant-numeric:tabular-nums;pointer-events:none;white-space:nowrap}
 .mk::before{content:"";position:absolute;left:-6px;top:50%;width:4px;height:1px;background:#4d555d}
 /* fader cap: machined, brushed aluminium with an engraved centre line */
 .thumb{position:absolute;left:calc(50% - var(--tw) / 2);width:var(--tw);height:var(--th);border-radius:5px;color:#16191c;display:grid;place-items:center;pointer-events:none;z-index:1;
@@ -192,6 +195,20 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
 .toast{position:fixed;left:50%;bottom:90px;transform:translate(-50%,20px);background:#2a2f34;color:var(--text);padding:10px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.2s;max-width:calc(100% - 32px);z-index:30;box-shadow:0 4px 16px #0008}
 .toast.show{opacity:1;transform:translate(-50%,0)}.toast.bad{background:#5a1f22}
 
+/* narrow cards: a slimmer knob and a tighter scale, so the label and the numbers stay inside the card */
+@container (max-width:118px){
+  .zone{--tw:34px}
+  .mk{left:calc(100% + 4px)}
+  .mk::before{left:-4px;width:3px}
+  .zone.master .mk.unity{font-size:9px}
+  .zone.master .mk.unity::before{left:-5px;width:4px}
+  .vroute{margin-right:3px;font-size:10.5px;gap:1px}
+  .vroute span{width:1.3em;line-height:1.3em}
+  /* stereo zones: two lines of text, set a touch smaller so both fit */
+  .vroute:has(span + span){font-size:9px;gap:0}
+  .vroute:has(span + span) span{width:1.2em;line-height:1.2em}
+}
+
 /* iPad in portrait: ask to rotate */
 .rotate{display:none;position:fixed;inset:0;z-index:20;background:var(--bg);flex-direction:column;align-items:center;justify-content:center;gap:20px;text-align:center;padding:24px}
 .rotate .tab{width:84px;height:112px;border:4px solid var(--text);border-radius:12px;animation:turn 2.6s ease-in-out infinite}
@@ -203,6 +220,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
 /* phones in portrait: swipe sideways through the faders */
 @media (max-width:600px) and (orientation:portrait){
   #zones{grid-template-columns:repeat(var(--n,1),minmax(calc((100vw - 52px) / 3.3),1fr));justify-content:stretch}
+  .zone{padding:10px 6px}
   header h1{font-size:17px}
   #statusText{display:none}
   .chip{gap:6px}.cname{flex:1;max-width:none}.cm{flex:0 0 30px}
@@ -227,10 +245,15 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
   .zone{padding:5px 4px;gap:4px;border-radius:10px}
   .zone h2{font-size:13px}
   .db{display:none}
-  .fader{width:58px;--tw:32px}
+  .zone{--tw:32px}
   .thumb::after{display:none}
   .thumb span{display:block}
-  .mk{font-size:8px;left:calc(50% + var(--tw) / 2 + 3px)}
+  .mk{font-size:8px;left:calc(100% + 3px)}
+  .zone.master .mk.unity{font-size:9px}
+  .zone.master .mk.unity::before{display:block;left:-3px;width:2px}
+  .vroute{margin-right:3px}
+  .vroute:has(span + span){font-size:9px;gap:0}
+  .vroute:has(span + span) span{width:1.2em;line-height:1.2em}
   .mk::before{display:none}
   .vroute{font-size:10px;gap:1px}
   .mute,.mute-ph{height:28px;font-size:13px;border-radius:8px}
@@ -386,7 +409,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
    SETUP.SYSTEM.CUSTOM1 so every screen shares it. */
 'use strict';
 // Stamped from the VERSION file by tools/build_page.py; shows "dev" when the file is opened unbuilt.
-const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.1');
+const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.1.1');
 const LETTERS = 'ABCDEFGH';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
