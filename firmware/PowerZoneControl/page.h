@@ -2,6 +2,7 @@
 #pragma once
 
 #define APP_VERSION "1.2"
+#define PAGE_ETAG "d0f782a6e5d7"
 
 static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 <html lang="en">
@@ -152,6 +153,12 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
 .pagein{max-width:760px;margin:0 auto}
 .pagehead{display:flex;align-items:center;gap:12px;margin-bottom:16px}
 .pagehead h2{margin:0;font-size:22px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pagehead .grow{flex:1}
+/* Save stays in reach while scrolling the settings */
+.pagehead.sticky{position:sticky;top:-16px;z-index:3;margin:-16px 0 16px;padding:16px 0 10px;background:var(--bg)}
+.adv{margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
+.adv>summary{cursor:pointer;font-weight:600;padding:10px 0;color:var(--muted)}
+.adv[open]>summary{color:var(--text)}
 .page h3{margin:28px 0 8px}
 .field{margin-bottom:20px}.field>label,.lbl{display:block;margin-bottom:8px;font-weight:600}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row input{flex:1;min-width:160px}
@@ -292,7 +299,8 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
   <main id="main"><div id="zones"></div></main>
 
   <section id="settingsView" class="page" hidden><div class="pagein">
-    <div class="pagehead"><a href="#" class="btn ghost">← Back</a><h2>Settings</h2></div>
+    <div class="pagehead sticky"><a href="#" class="btn ghost">← Back</a><h2>Settings</h2>
+      <span class="grow"></span><a href="#" class="btn ghost">Cancel</a><button id="save" class="btn" type="button" disabled>Save</button></div>
     <div class="field">
       <label for="ip">Amplifier IP address</label>
       <div class="row"><input id="ip" inputmode="decimal" autocomplete="off" spellcheck="false"><button id="scan" class="btn ghost" type="button">Find amplifiers</button></div>
@@ -302,11 +310,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
     </div>
     <div class="field">
       <label class="check"><input type="checkbox" id="haptics"> Haptic feedback</label>
-      <p class="hint">Small vibrations on the buttons, the faders and the scroll wheel. On Android the faders also tick as they pass each mark. On iPhone and iPad, buttons and fader knobs tick when you tap them, but iOS doesn't allow ticks while dragging. Only affects this device.</p>
-    </div>
-    <div class="field">
-      <label class="check"><input type="checkbox" id="demo"> Demo mode</label>
-      <p class="hint">Simulates an 8-zone amplifier so you can try everything without hardware. Only affects this device; nothing is sent to a real amplifier.</p>
+      <p class="hint">Small vibrations when Mute or an input's ⚙ latches, on the faders and on each step of the scroll wheel. On Android the faders also tick as they pass each mark. On iPhone and iPad, iOS only allows a tick when a finger taps: Mute and ⚙ tick as you lift your finger after they latch, and a fader knob ticks when tapped, but faders and the wheel are silent while dragging. Only affects this device.</p>
     </div>
     <div class="field">
       <label for="ttl">Screen title</label>
@@ -327,6 +331,15 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
     </table></div>
     <p class="hint">Hidden inputs are left out of the level strip and the source lists.</p>
 
+    <p class="hint" id="info"></p>
+
+    <div class="field" style="margin-top:28px">
+      <label class="check"><input type="checkbox" id="demo"> Demo mode</label>
+      <p class="hint">Simulates an 8-zone amplifier so you can try everything without hardware. Only affects this device; nothing is sent to a real amplifier.</p>
+    </div>
+
+    <details class="adv">
+    <summary>Advanced options</summary>
     <h3>Power (saved on amp)</h3>
     <div class="tablewrap"><table class="zt">
       <tbody>
@@ -345,9 +358,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
       </div>
       <p class="hint">The controller restarts as a Wi‑Fi hotspot called <b id="apName">ZoneControl</b>. Join it from a phone and a setup page opens where you can choose the new network. This page stops working until that's done. You can also hold the BOOT button on the board for 5 seconds.</p>
     </section>
-
-    <p class="hint" id="info"></p>
-    <div class="row" style="margin-top:16px"><button id="save" class="btn" type="button">Save</button><a href="#" class="btn ghost">Cancel</a></div>
+    </details>
   </div></section>
 
   <section id="inputView" class="page" hidden><div class="pagein">
@@ -562,11 +573,16 @@ function Z(z) { const u = U(); u.zones = u.zones || {}; return u.zones[z] = u.zo
 function I(id) { const u = U(); u.inputs = u.inputs || {}; return u.inputs[id] = u.inputs[id] || {}; }
 const inHidden = id => { const v = U().inputs && U().inputs[id] && U().inputs[id].hide; return v == null ? id === 400 : !!v; };
 
+// The ESP32 refuses POSTs without this header, so other web pages can't change its settings.
+const post = body => ({method: 'POST', headers: {'X-PZC': '1'}, body});
+
 async function loadCfg() {
   try {
     const r = await fetch('api/config', {cache: 'no-store'});
     if (!r.ok) throw 0;
     cfg = Object.assign(cfg, await r.json()); api = true;
+    // ui arrives as a string (older controller firmware sent an object); a damaged value must not lock out settings
+    if (typeof cfg.ui === 'string') try { cfg.ui = JSON.parse(cfg.ui); } catch (_) { cfg.ui = {}; }
   } catch (e) {
     api = false;
     try { const s = JSON.parse(localStorage.getItem('pzcfg')); if (s) cfg = Object.assign(cfg, s); } catch (_) {}
@@ -576,11 +592,16 @@ async function refreshDevices() {
   if (!api) return;
   try { const r = await fetch('api/config', {cache: 'no-store'}); const c = await r.json(); cfg.devices = c.devices || []; cfg.scanning = !!c.scanning; } catch (_) {}
 }
+async function findAmps(secs) {   // ask the ESP32 to search for amplifiers, then wait for the result
+  if (!api) return;
+  try { await fetch('api/scan', post()); } catch (_) { return; }
+  for (let i = 0; i < secs; i++) { await sleep(1000); await refreshDevices(); if (!cfg.scanning) break; }
+}
 async function saveCfg() {
   if (demoMode) { try { localStorage.setItem('pzdemoui', JSON.stringify(demoUi)); } catch (_) {} return; }
   if (api) {
     const body = new URLSearchParams({ampIp: cfg.ampIp || '', ui: JSON.stringify(U())});
-    const r = await fetch('api/config', {method: 'POST', body});
+    const r = await fetch('api/config', post(body));
     if (!r.ok) throw new Error('Save failed: ' + await r.text());
   } else {
     try { localStorage.setItem('pzcfg', JSON.stringify({ampIp: cfg.ampIp, ui: U()})); } catch (_) {}
@@ -588,13 +609,13 @@ async function saveCfg() {
 }
 
 /* ---------- command queue: one command in flight at a time ---------- */
-function cmd(text, key) {
+function cmd(text, key, ms = 4000) {   // ms: how long to wait for a reply before treating the connection as dead
   return new Promise((resolve, reject) => {
     if (key) {   // replace an unsent command for the same control (fader drags)
       const i = queue.findIndex(q => q.key === key);
       if (i >= 0) { queue[i].reject(new Error('superseded')); queue.splice(i, 1); }
     }
-    queue.push({text, key, resolve, reject});
+    queue.push({text, key, ms, resolve, reject});
     pump();
   });
 }
@@ -610,7 +631,7 @@ function pump() {
   while (inflight.length < WINDOW && queue.length && ws && ws.readyState === 1) {
     const q = queue.shift();
     try { ws.send(q.text + '\n'); } catch (e) { q.reject(e); continue; }
-    q.t = setTimeout(() => timedOut(q), 4000);
+    q.t = setTimeout(() => timedOut(q), q.ms);
     inflight.push(q);
   }
 }
@@ -658,6 +679,8 @@ function connect() {
   s.onclose = () => {
     if (my !== gen) return;
     if (!opened) failCount++;
+    // Automatic address and the amp keeps failing: it may have a new IP, so search again now and then.
+    if (!opened && !demoMode && !cfg.ampIp && failCount % 10 === 3) findAmps(6);
     wsOpen = false; ready = false; dynOn = false; dropQueue(); resetMeters();
     status(failCount > 1 ? "Can't reach amp, retrying…" : 'Disconnected, retrying…', 'bad'); render();
     retryTimer = setTimeout(connect, 3000);
@@ -767,11 +790,13 @@ function resetMeters() {
 }
 const pct = db => clamp((db - M_LO) / (M_HI - M_LO) * 100, 0, 100);
 function startMeters() { if (!meterRAF && dynOn) meterRAF = requestAnimationFrame(meterLoop); }
+let meterEls = null, clipEls = null;   // found once per render, not every frame; set to null when the page is rebuilt
 function meterLoop(t) {
   meterRAF = 0;
   const dt = lastT ? Math.min(0.25, (t - lastT) / 1000) : 0;
   lastT = t;
-  for (const el of $$('[data-m]')) {
+  if (!meterEls) { meterEls = $$('[data-m]'); clipEls = $$('[data-clip]'); }
+  for (const el of meterEls) {
     const k = el.dataset.m;
     const target = k === 'MASTER'
       ? Math.max(-144, ...zones.filter(visible).map(z => meters[`ZONE-${z}.DYN.SIGNAL`] ?? -144))
@@ -781,7 +806,7 @@ function meterLoop(t) {
     disp[k] = d;
     el.style.setProperty('--lv', pct(d).toFixed(1) + '%');
   }
-  for (const el of $$('[data-clip]')) {
+  for (const el of clipEls) {
     el.classList.toggle('on', el.dataset.clip.split(' ').some(k => t - (clipAt[k] || -1e9) < 1500));
   }
   if (dynOn && !document.hidden) meterRAF = requestAnimationFrame(meterLoop); else lastT = 0;
@@ -821,7 +846,7 @@ function zoneOptions(z) {
   const cur = regs[`ZONE-${z}.PRIMARY_SRC`];
   const list = allSources().filter(o => allowed(z, o.id));
   if (cur != null && !list.some(o => String(o.id) === cur)) list.unshift({id: cur, name: srcName(cur)});
-  return list.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('');
+  return list.map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('');   // cur is raw text from the amp
 }
 function vrouteHtml(z) {   // output(s), channel, mode and speaker preset, written up the side of the fader
   const rs = outs.filter(o => regs[`OUT-${o}.SRC`] === z);
@@ -936,39 +961,42 @@ function updateMaster() {
   $('.thumb span', el).textContent = Math.round(master.m * 100);
   $('.db', el).textContent = Math.round(master.m * 100) + '%';
   const mb = $('.mute', el);
-  mb.classList.toggle('on', master.mm); mb.textContent = master.mm ? 'Unmute all' : 'Mute all';
+  mb.classList.toggle('on', master.mm); mb.firstChild.textContent = master.mm ? 'Unmute all' : 'Mute all';   // the label span: replacing the button's text would delete the iOS haptic overlay
   el.classList.toggle('muted', master.mm);
 }
 
 /* ---------- haptics ----------
    Android: the Vibration API.
    iPhone/iPad: Safari has no Vibration API, but toggling a native "switch" checkbox
-   (<input type=checkbox switch>, Safari 17.4+) plays the system haptic. Apple has
-   since stopped this working when the switch is toggled from script, so every
-   tappable control gets a real, invisible switch laid over it (.hx): the finger's
-   own tap toggles it and iOS plays the tick. The same idea as tijn.dev's
-   ios-haptics. Limits: it fires when the finger lifts, and never during a drag,
-   so on iOS the fader detents are silent; a tap on a knob still ticks.
-   The script-clicked switch is kept as a fallback for older iOS versions. */
+   (<input type=checkbox switch>, Safari 17.4+) plays the system haptic. Since iOS 26.5
+   that only happens when a real finger tap toggles it (script clicks are ignored, and
+   on older iOS they only worked at random moments), so every control that should tick
+   gets a real, invisible switch laid over it (.hx). Limits: the tick comes as the
+   finger lifts, and never during a drag. So on iOS, haptic() does nothing; instead
+   each control lets its overlay toggle only when the tap means something (a knob
+   tapped without moving, a hold that latched) and cancels it otherwise. */
 let hapticsOn = true, lastHaptic = 0;
 try { hapticsOn = localStorage.getItem('pzhaptics') !== '0'; } catch (_) {}
 const HAS_VIBRATE = typeof navigator.vibrate === 'function';
 const IOS_HX = !HAS_VIBRATE && /iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 0;
-const iosSwitch = (() => {
-  const l = document.createElement('label'), i = document.createElement('input');
-  l.setAttribute('aria-hidden', 'true');
-  l.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
-  i.type = 'checkbox'; i.setAttribute('switch', ''); i.tabIndex = -1;
-  l.appendChild(i); document.body.appendChild(l);
-  return l;
-})();
-function haptic(kind = 'tick') {   // 'tick' = light detent, 'strong' = action done
-  if (!hapticsOn) return;
+function haptic(kind = 'tick') {   // Android only. 'tick' = light detent, 'strong' = action done
+  if (!hapticsOn || !HAS_VIBRATE) return;
   const now = performance.now();
   if (kind === 'tick' && now - lastHaptic < 35) return;
   lastHaptic = now;
-  if (HAS_VIBRATE) { try { navigator.vibrate(kind === 'strong' ? 28 : 8); } catch (_) {} return; }
-  try { iosSwitch.click(); if (kind === 'strong') setTimeout(() => iosSwitch.click(), 90); } catch (_) {}
+  try { navigator.vibrate(kind === 'strong' ? 28 : 8); } catch (_) {}
+}
+// iOS: let the overlay's tap toggle (and tick) only if wanted() says so at that moment.
+function hxOnlyWhen(el, wanted) {
+  el.addEventListener('click', e => { if (e.target.classList.contains('hx') && !wanted()) e.preventDefault(); }, true);
+}
+// Run fn once the finger has lifted and its click has toggled the overlay: hiding the control
+// before then (e.g. opening another page) would lose the iOS tick. Falls back after 1.5 s.
+function afterTap(fn) {
+  let done = false;
+  const go = () => { if (done) return; done = true; window.removeEventListener('click', go, true); setTimeout(fn, 0); };
+  window.addEventListener('click', go, true);
+  setTimeout(go, 1500);
 }
 // Lay (or remove) the invisible switches over every tappable control on screen.
 const HX_SEL = '.mute, .allbtn, #inputs .cog, .fader .thumb, #mOk, #mList button, #sens button, .sbtn, #inZero, #wifiForget';
@@ -983,20 +1011,20 @@ function applyHx() {
     el.appendChild(i);
   });
 }
-const hasHx = el => !!(el && el.querySelector(':scope > .hx, .thumb > .hx'));
-
-/* ---------- hold-to-activate ---------- */
+/* ---------- hold-to-activate ----------
+   One click when the hold latches: at that moment on Android, as the finger lifts on iOS. */
 function holdable(el, onDone, ms = HOLD_MS) {
-  let t = null, sx = 0, sy = 0;
+  let t = null, sx = 0, sy = 0, latched = false;
+  hxOnlyWhen(el, () => latched);
   const start = e => {
     if (el.disabled) return;
     if (e.cancelable) e.preventDefault();
     sx = e.clientX || 0; sy = e.clientY || 0;
+    latched = false;
     el.classList.add('pressing');
-    if (!hasHx(el)) haptic('tick');   // with an iOS switch overlay, the tap itself ticks
     clearTimeout(t);
     t = setTimeout(() => {
-      t = null; el.classList.remove('pressing'); el.classList.add('done');
+      t = null; latched = true; el.classList.remove('pressing'); el.classList.add('done');
       setTimeout(() => el.classList.remove('done'), 300);
       haptic('strong');
       onDone();
@@ -1030,6 +1058,7 @@ function scheduleRender() {
 function render() {
   const v = view();
   document.body.dataset.view = v;
+  if (v !== 'settings') loadedForm = '';   // leaving Settings (Back, Cancel or Save) discards unsaved edits
   const title = U().title || 'Zone Control';
   document.title = title; $('#title').textContent = title;
   $('#demoTag').hidden = !demoMode;
@@ -1056,7 +1085,7 @@ function renderInputs() {
       <span class="clip" data-clip="${ch.map(c => `IN-${c}.DYN.CLIP`).join(' ')}"></span>
       <button class="cog hold" type="button" data-in="${id}" title="Hold to adjust" aria-label="Hold to adjust ${esc(inName(id))}">⚙</button></div>`;
   }).join('');
-  $$('#inputs .cog').forEach(b => holdable(b, () => { location.hash = '#input-' + b.dataset.in; }));
+  $$('#inputs .cog').forEach(b => holdable(b, () => afterTap(() => { location.hash = '#input-' + b.dataset.in; })));
   applyHx();
 }
 
@@ -1072,7 +1101,7 @@ function masterCard() {
         <div class="thumb"><span></span></div>
       </div>
     </div>
-    <button class="mute hold" type="button" title="Hold to mute or unmute every zone">Mute all</button>
+    <button class="mute hold" type="button" title="Hold to mute or unmute every zone"><span>Mute all</span></button>
     <button class="srcbtn allbtn" type="button"><span class="srclbl lfull" style="white-space:normal">Change input for all zones</span><span class="srclbl lshort">Change all</span></button>
   </section>`;
 }
@@ -1090,12 +1119,13 @@ function zoneCard(z) {
         <div class="thumb"><span></span></div>
       </div>
     </div>
-    ${regs[`ZONE-${z}.MUTE_ENABLE`] === '0' ? '<div class="mute-ph"></div>' : '<button class="mute hold" type="button" title="Hold to mute or unmute">Mute</button>'}
+    ${regs[`ZONE-${z}.MUTE_ENABLE`] === '0' ? '<div class="mute-ph"></div>' : '<button class="mute hold" type="button" title="Hold to mute or unmute"><span>Mute</span></button>'}
     <div class="srcbtn"><span class="srclbl"></span><select class="src" aria-label="${n} source">${zoneOptions(z)}</select></div>
   </section>`;
 }
 
 function renderMain() {
+  meterEls = null;
   const box = $('#zones');
   renderInputs();
   box.classList.toggle('offline', !ready);
@@ -1107,6 +1137,10 @@ function renderMain() {
   if (!ready && box.querySelector('.zone')) return;   // keep the greyed-out cards already on screen
   const vis = zones.filter(visible);
   box.style.setProperty('--n', vis.length + 1);
+  // Rebuilding removes any fader being held, and its pointerup will never come: release it here,
+  // or the "dragging" flag would block every later render and update for that zone.
+  if (drag.M) saveMaster();
+  for (const k in drag) drag[k] = false;
   box.innerHTML = masterCard() + vis.map(zoneCard).join('');
   bindMaster(); updateMaster();
   vis.forEach(z => { bindZone(z); updateZone(z); });
@@ -1131,7 +1165,7 @@ function updateZone(z) {
   $('.db', el).title = isFinite(gv) && !act.hidden ? `Playing at ${gv <= -80 ? 'off' : gv.toFixed(1) + ' dB'} (master ${Math.round(master.m * 100)} %)` : '';
   $('.fader', el).setAttribute('aria-valuetext', $('.db', el).textContent + ($('.db', el).title ? ', ' + $('.db', el).title : ''));
   const mb = $('.mute', el);
-  if (mb) { mb.classList.toggle('on', muted); mb.textContent = muted ? 'Unmute' : 'Mute'; }
+  if (mb) { mb.classList.toggle('on', muted); mb.firstChild.textContent = muted ? 'Unmute' : 'Mute'; }
   const s = $('.src', el), v = regs[`ZONE-${z}.PRIMARY_SRC`];
   $('.srclbl', el).textContent = v != null ? srcName(v) : '–';
   if (s && v != null && document.activeElement !== s) {
@@ -1144,8 +1178,12 @@ function updateZone(z) {
 // follows the finger from where it was grabbed (no jump on touch).
 const KNOB_SLOP = 10;   // px of extra grab area above and below the knob
 function bindFader(f, onPos, onStart, onEnd, marks) {
-  let id = null, lastP = null, grabOff = 0, moved = false;
+  let id = null, lastP = null, grabOff = 0, moved = false, y0 = 0, travel = 0;
+  // iOS can only tick on a tap: a knob tapped without moving ticks, a drag stays silent
+  // (before, small nudges counted as taps and ticked, bigger drags didn't: it felt random).
+  hxOnlyWhen(f, () => travel < 6);
   const move = e => {
+    travel = Math.max(travel, Math.abs(e.clientY - y0));
     const r = f.getBoundingClientRect();
     const p = clamp(1 - (e.clientY - grabOff - r.top) / r.height, 0, 1);
     if (lastP !== null && p !== lastP && marks && marks().some(m => (lastP < m && p >= m) || (lastP > m && p <= m))) haptic('tick');
@@ -1158,8 +1196,8 @@ function bindFader(f, onPos, onStart, onEnd, marks) {
     if (e.clientY < t.top - KNOB_SLOP || e.clientY > t.bottom + KNOB_SLOP) return;   // not on the knob
     id = e.pointerId; f.setPointerCapture(id); f.classList.add('active');
     grabOff = e.clientY - (t.top + t.height / 2);
-    if (!hasHx(f)) haptic('tick');
-    lastP = null; moved = false;
+    haptic('tick');
+    lastP = null; moved = false; y0 = e.clientY; travel = 0;
     const r = f.getBoundingClientRect();
     lastP = clamp(1 - (e.clientY - grabOff - r.top) / r.height, 0, 1);
     onStart && onStart();
@@ -1312,6 +1350,7 @@ $('#sens').innerHTML = SENS.map(([v, t]) => `<button type="button" data-v="${v}"
 $('#inScale').innerHTML = [-48, -36, -24, -12, -6, 0, 3].map(d => `<span style="left:${pct(d)}%">${d > 0 ? '+' + d : d}</span>`).join('');
 
 function renderInput() {
+  meterEls = null;
   inId = +location.hash.slice(7);
   if (!ready) { $('#inName').textContent = 'Connecting…'; $('#inMeters').innerHTML = ''; return; }
   if (regs[`IN-${inId}.NAME`] == null) { location.hash = ''; return; }
@@ -1376,7 +1415,17 @@ function opts(list, cur) {
   return (has || cur == null ? '' : `<option value="${esc(cur)}">${esc(cur)}</option>`) +
     list.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('');
 }
+/* Save lights up only when the form differs from what was loaded (Haptics and Demo apply at once, so
+   they don't count). The page re-renders on every reconnect attempt: that must not wipe unsaved edits. */
+const formState = () => JSON.stringify($$('#settingsView input:not(#haptics):not(#demo), #settingsView select')
+  .map(e => e.type === 'checkbox' ? e.checked : e.value));
+let loadedForm = '';   // '' = not showing the settings page
+function markDirty() { $('#save').disabled = formState() === loadedForm; }
+$('#settingsView').addEventListener('input', markDirty);
+$('#settingsView').addEventListener('change', markDirty);
+
 function renderSettings() {
+  if (loadedForm && formState() !== loadedForm) { renderFound(); return; }   // keep the edits on screen
   const d = cfg.devices || [];
   $('#ip').value = cfg.ampIp || '';
   $('#ip').placeholder = d[0] ? 'Automatic: ' + d[0].ip : 'e.g. 192.168.1.50';
@@ -1385,6 +1434,7 @@ function renderSettings() {
   $('#demo').checked = demoMode;
   $('#ip').disabled = $('#scan').disabled = demoMode;
   renderFound(); renderSettingsAmp(); renderWifi();
+  loadedForm = formState(); markDirty();
 }
 function renderWifi() {
   const w = cfg.wifi;
@@ -1395,7 +1445,7 @@ function renderWifi() {
   $('#apName').textContent = w.ap || 'ZoneControl';
 }
 holdable($('#wifiForget'), async () => {
-  try { await fetch('api/wifi/forget', {method: 'POST'}); } catch (_) {}
+  try { await fetch('api/wifi/forget', post()); } catch (_) {}
   toast(`Restarting as Wi‑Fi hotspot ${(cfg.wifi && cfg.wifi.ap) || 'ZoneControl'}. Join it from a phone to choose the new network.`);
 });
 $('#demo').onchange = e => {
@@ -1435,14 +1485,11 @@ function renderFound() {
   f.innerHTML = cfg.scanning ? '<span class="muted">Searching…</span>'
     : d.length ? d.map(x => `<button class="dev" type="button" data-ip="${esc(x.ip)}">${esc(x.ip)} · ${esc(x.model || 'Amplifier')}<small>${esc(x.host || '')}</small></button>`).join('')
     : '<span class="muted">No amplifiers found yet.</span>';
-  f.querySelectorAll('.dev').forEach(b => b.onclick = () => { $('#ip').value = b.dataset.ip; });
+  f.querySelectorAll('.dev').forEach(b => b.onclick = () => { $('#ip').value = b.dataset.ip; markDirty(); });
 }
 $('#scan').onclick = async () => {
   cfg.scanning = true; renderFound();
-  try {
-    await fetch('api/scan', {method: 'POST'});
-    for (let i = 0; i < 15; i++) { await sleep(1000); await refreshDevices(); if (!cfg.scanning) break; }
-  } catch (_) {}
+  await findAmps(15);
   cfg.scanning = false; renderFound();
 };
 $('#save').onclick = async () => {
@@ -1509,8 +1556,7 @@ function updateWheel() {
     m.scrollTo({left: target, behavior: 'smooth'});
   };
 
-  // One drag-to-scroll handler, used by the wheel (content moves faster than the
-  // finger) and by the fader area itself (content follows the finger).
+  // Drag-to-scroll with momentum for the fader area itself (content follows the finger).
   function dragScroller(gain) {
     let lastX = 0, lastT = 0, vel = 0;
     return {
@@ -1535,16 +1581,31 @@ function updateWheel() {
     };
   }
 
-  // the wheel
-  const ws = dragScroller(WHEEL_GAIN);
-  let wid = null;
+  // The wheel turns in notches: each notch moves exactly one fader, with a tick. A notch is one
+  // fader's width of knurl (content moves WHEEL_GAIN times faster), so the knurl stays under the finger.
+  const stops = () => {   // scroll position that puts each card at the left, up to the first that reaches the end
+    const max = m.scrollWidth - m.clientWidth, base = m.scrollLeft - m.getBoundingClientRect().left - 16, out = [];
+    for (const c of cards()) { const x = clamp(base + c.getBoundingClientRect().left, 0, max); out.push(x); if (x >= max - 1) break; }
+    return out;
+  };
+  let wid = null, wx0 = 0, wi0 = 0, wi = 0, notch = 40, wstops = [];
   w.addEventListener('pointerdown', e => {
     if (wid !== null) return;
     wid = e.pointerId; w.setPointerCapture(wid); w.classList.add('active');
-    ws.start(e.clientX);
+    cancelAnimationFrame(raf); raf = 0;
+    wstops = stops(); if (!wstops.length) return;
+    notch = Math.max(24, ((wstops[1] ?? wstops[0] + 100) - wstops[0]) / WHEEL_GAIN);
+    wx0 = e.clientX; wi0 = wi = lastCard = Math.min(firstCard(), wstops.length - 1);
   });
-  w.addEventListener('pointermove', e => { if (e.pointerId === wid) ws.move(e.clientX); });
-  const wend = e => { if (e.pointerId !== wid) return; wid = null; w.classList.remove('active'); ws.end(); };
+  w.addEventListener('pointermove', e => {
+    if (e.pointerId !== wid || !wstops.length) return;
+    const i = clamp(wi0 - Math.round((e.clientX - wx0) / notch), 0, wstops.length - 1);   // drag right = earlier faders, like the cards
+    if (i === wi) return;
+    wi = lastCard = i;
+    haptic('tick');
+    m.scrollTo({left: wstops[i], behavior: 'smooth'});
+  });
+  const wend = e => { if (e.pointerId !== wid) return; wid = null; w.classList.remove('active'); };
   w.addEventListener('pointerup', wend); w.addEventListener('pointercancel', wend);
   w.addEventListener('wheel', e => { e.preventDefault(); m.scrollLeft += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY); }, {passive: false});
 
@@ -1603,15 +1664,14 @@ window.addEventListener('hashchange', render);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) setDyn(false);          // stop meter traffic while the screen is off
   else if (!wsOpen) connect();
-  else { cmd('GET SYSTEM.STATUS.STATE').catch(() => {}); setDyn(true); }   // a dead connection times out and reconnects
+  else { cmd('GET SYSTEM.STATUS.STATE', null, 1500).catch(() => {}); setDyn(true); }   // a connection that died during sleep is spotted within 1.5 s and reconnects
 });
 
 (async () => {
   await loadCfg();
   if (!demoMode && api && !cfg.ampIp && !(cfg.devices || []).length) {   // nothing known yet: give the ESP32 a moment to search
     status('Searching for amplifiers…');
-    try { await fetch('api/scan', {method: 'POST'}); } catch (_) {}
-    for (let i = 0; i < 6; i++) { await sleep(1000); await refreshDevices(); if (!cfg.scanning) break; }
+    await findAmps(6);
   }
   if (!demoMode && !cfg.ampIp && !(cfg.devices || []).length) location.hash = '#settings';
   render();
@@ -1762,7 +1822,7 @@ $('#form').onsubmit = async e => {
   if (pass && (pass.length < 8 || pass.length > 64)) { result('bad', '<h3>Check the password</h3><p>Wi‑Fi passwords are 8 to 64 characters.</p>'); return; }
   $('#go').disabled = true;
   try {
-    const r = await fetch('/wifi/save', {method: 'POST', body: new URLSearchParams({ssid, pass})});
+    const r = await fetch('/wifi/save', {method: 'POST', headers: {'X-PZC': '1'}, body: new URLSearchParams({ssid, pass})});
     if (!r.ok) throw new Error(await r.text());
   } catch (err) {
     $('#go').disabled = false;

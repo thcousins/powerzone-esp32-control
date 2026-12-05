@@ -2,10 +2,41 @@
 
 ## 1.2 (2026-12-05)
 
+Update the firmware and the page together: the new page needs the new firmware to save settings.
+
+**Security**
+- The controller only accepts settings changes, amp searches and "Change Wi‑Fi network" from its own page. Other websites opened on a staff device can no longer send them.
+- A source name sent by the amplifier (or anything pretending to be it) can no longer inject code into the page.
+- Once a Wi‑Fi network is saved, the setup hotspot no longer reopens by itself after a minute without Wi‑Fi. The controller just keeps retrying. To change network, use Settings or hold BOOT for 5 seconds.
+
+**Reliability**
+- A damaged settings value on the controller no longer locks every screen out of the shared settings.
+- If the connection reloaded while a fader was held, that fader (or the master) could stay "held" and stop the screen updating. Fixed.
+- In automatic mode, if the amplifier can't be reached the page searches for it again, so it's found again after its IP address changes.
+- Fixed a rare crash risk while the setup page polls during a Wi‑Fi connection.
+- When a tablet wakes, a connection that died during sleep is spotted in 1.5 s instead of 4 s.
+
+**Speed**
+- The page is only downloaded again when it has changed (ETag); otherwise the browser reuses its copy.
+- Level meters no longer search the page for their elements 60 times a second.
+
+**Haptics**
+- iPhone and iPad: ticks are no longer random. iOS (26.5 and later) only allows a tick when a finger taps, so Mute and each input's ⚙ now tick as you lift your finger after they latch (a quick tap that doesn't latch stays silent), and a fader knob ticks when tapped without moving. Dragging a fader is always silent on iOS. Before, small nudges counted as taps and ticked while bigger drags didn't, and Mute lost its tick after the first press.
+- Android: one click when Mute or ⚙ latches (no extra tick on press).
+- The knurled scroll wheel now turns in notches: each notch moves exactly one fader across, with a tick on Android. iOS doesn't allow ticks while dragging, so on iPhone the wheel snaps silently.
+
+**Settings**
+- Save and Cancel are at the top beside Back, and stay there while you scroll. Save only lights up once something has changed.
+- Demo mode is at the bottom, followed by **Advanced options** (tap to open), which holds the power settings and Change Wi‑Fi network.
+- Typing in Settings while the amplifier was unreachable was wiped every few seconds by the reconnect attempts. Fixed.
+
 **Layout**
 - Each fader's rail now sits on the centre line of its card. The output/speaker label is on the left and the scale on the right, with equal space either side.
 - Nothing hangs over the edge of a card any more. On narrow cards (phones, iPad, landscape) the knob is a little slimmer and the scale tighter. Stereo zones' two-line labels are set slightly smaller so both lines fit.
 - When you scroll to the last fader, the gap on its right now matches the gap to the left of the master.
+
+**Development**
+- `node tools/test_master.mjs` checks the master fader and zone level maths.
 
 ## 1.1 (2026-12-04)
 

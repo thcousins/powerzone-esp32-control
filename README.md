@@ -2,7 +2,7 @@
 
 A simple, touch-friendly control page for **Blaze / Sonance PowerZone Connect** amplifiers, hosted on an ESP32.
 
-**Version 1.0.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
+**Version 1.2.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
 
 ### Master
 
@@ -24,7 +24,7 @@ Along the bottom, a mini **level meter for every input** shows which sources hav
 
 ### Power: set the amp's Auto-on mode correctly
 
-Set the amplifier's **Auto on** mode to **Audio** (wakes when music starts) or **Network only**, in Settings → Power on this page or in the amp's own web page. Avoid the **Eco** modes: they switch the amp's network off in standby, so this page can't reach it until it wakes by itself. A banner shows when the amp is in standby or can't be reached.
+Set the amplifier's **Auto on** mode to **Audio** (wakes when music starts) or **Network only**, in Settings → Advanced options → Power on this page or in the amp's own web page. Avoid the **Eco** modes: they switch the amp's network off in standby, so this page can't reach it until it wakes by itself. A banner shows when the amp is in standby or can't be reached.
 
 ### Fast start
 
@@ -40,7 +40,9 @@ Settings → **Demo mode** runs a simulated 8-zone amplifier inside the page, wi
 
 All zones fit across the screen on tablets and on phones in landscape, which get a compact layout. On phones in portrait, scroll sideways with the knurled wheel under the faders, or by dragging a card or an empty part of a fader rail (never from a knob or button, so scrolling can't change anything).
 
-**Haptic feedback** (Settings, per device) gives small vibrations on Mute, the faders and the wheel. On Android the faders also tick at each mark. On iPhone and iPad (iOS 17.4 or later), an invisible native switch is laid over each button and fader knob, so a tap gives the system haptic; iOS doesn't allow haptics during a drag. iPads in portrait are asked to turn sideways (with a "continue in portrait" option). Use **Add to Home Screen** for a full-screen app: Android opens it in landscape automatically.
+The knurled wheel turns in notches: each notch moves exactly one fader across.
+
+**Haptic feedback** (Settings, per device) gives a click when Mute or an input's ⚙ latches, on the faders and on each notch of the wheel. On Android the faders also tick at each mark. On iPhone and iPad (iOS 17.4 or later), iOS only allows a haptic when a finger taps: an invisible native switch is laid over each button and fader knob, so Mute and ⚙ click as your finger lifts after they latch, and a knob clicks when tapped. iOS doesn't allow haptics during a drag, so faders and the wheel are silent there. iPads in portrait are asked to turn sideways (with a "continue in portrait" option). Use **Add to Home Screen** for a full-screen app: Android opens it in landscape automatically.
 
 ## How it works
 
@@ -74,10 +76,10 @@ Give both the ESP32 and the amplifier fixed addresses (DHCP reservations on the 
 ### Wi‑Fi details
 
 - The Wi‑Fi password is stored only on the ESP32 (in its flash), and only once a connection has worked.
-- If the saved network can't be joined (wrong password, router replaced, out of range), the ESP32 reopens the **ZoneControl-XXXX** hotspot. It keeps retrying the saved network in the background, so after a power cut it reconnects by itself once the router is back.
-- **To change network:** Settings → Controller Wi‑Fi → hold **Change Wi‑Fi network**, or hold the board's **BOOT** button for 5 seconds. Either one forgets the network and restarts into the hotspot.
+- Once a network is saved, the hotspot **never reopens by itself**. If the network goes away (router rebooting, power cut, out of range), the ESP32 keeps retrying it every few seconds and reconnects by itself once it's back. This stops anyone nearby from using an outage to join the hotspot and point the controller at their own network.
+- **To change network** (including after a Wi‑Fi password change): Settings → Advanced options → hold **Change Wi‑Fi network**, or hold the board's **BOOT** button for 5 seconds. Either one forgets the network and restarts into the hotspot. If the controller can't reach the network, the BOOT button is the only way, so mount the board where staff can get to it.
 - The ESP32 only sees **2.4 GHz** networks.
-- Status LED: slow blink = hotspot open, fast blink = connecting, off = connected.
+- Status LED: slow blink = hotspot open, fast blink = connecting or waiting for the saved network, off = connected.
 - The setup hotspot is open (no password) so that it's easy to join; anyone nearby could join it while it's up. To require a password, set `AP_PASSWORD` at the top of the sketch.
 
 ## Settings
@@ -102,11 +104,18 @@ The page sources are `web/index.html` (control page) and `web/wifi.html` (Wi‑F
 python3 tools/build_page.py
 ```
 
-That rewrites `firmware/PowerZoneControl/page.h`, stamping the version into both the page and the firmware; don't edit `page.h` by hand. (A page opened straight from `web/` shows its version as "dev".) You can also test `web/index.html` directly from a laptop: open the file in a browser and either enter the amp's IP in Settings (settings are then saved in that browser only) or turn on demo mode.
+That rewrites `firmware/PowerZoneControl/page.h`, stamping the version into both the page and the firmware; don't edit `page.h` by hand. After changing the master fader or zone level maths, run the check (needs Node.js):
+
+```
+node tools/test_master.mjs
+```
+ (A page opened straight from `web/` shows its version as "dev".) You can also test `web/index.html` directly from a laptop: open the file in a browser and either enter the amp's IP in Settings (settings are then saved in that browser only) or turn on demo mode.
 
 ## Important: security
 
 The PowerZone Connect control API has **no authentication**. Anyone who can reach the amplifier on the network can change any setting, including a factory reset. Keep the amplifier and this controller on a staff-only network, never on guest Wi‑Fi, and never forward their ports to the internet.
+
+The controller only accepts settings changes from its own page (each request carries a header that other websites can't add without the controller's permission), so a web page opened on a staff tablet can't quietly change its settings. That protects the controller, not the amplifier: the amplifier's own API is still open to anything on the network.
 
 The volume caps in this page are a convenience for staff, not a security control: the amplifier does not enforce them for API clients.
 

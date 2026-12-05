@@ -7,16 +7,18 @@
   finds amplifiers on the network with mDNS, and handles its own Wi-Fi setup.
 
   Wi-Fi setup
-    On first power-up (or whenever the saved network can't be joined) the
-    ESP32 opens an open hotspot called "ZoneControl-XXXX". Join it from a
-    phone: a setup page pops up where you pick the network and enter its
-    password. The password is stored only on the ESP32. While the hotspot is
-    up, the ESP32 keeps retrying the saved network in the background.
+    On first power-up (no network saved yet) the ESP32 opens an open hotspot
+    called "ZoneControl-XXXX". Join it from a phone: a setup page pops up
+    where you pick the network and enter its password. The password is stored
+    only on the ESP32, and only once a connection has worked.
+    Once a network is saved, the hotspot never reopens by itself: if the
+    network goes away the ESP32 just keeps retrying it, so nobody nearby can
+    use an outage to take the controller over.
     To choose a different network later: Settings -> "Change Wi-Fi network"
     on the control page, or hold the BOOT button for 5 seconds.
 
-  Status LED: slow blink = setup hotspot open, fast blink = connecting,
-              off = connected (stays dark in the bar).
+  Status LED: slow blink = setup hotspot open, fast blink = connecting or
+              waiting for the saved network, off = connected.
 
   Board:     DFRobot FireBeetle 2 ESP32-E (any ESP32 works; "ESP32 Dev Module" is fine)
   Libraries: ESP Async WebServer + Async TCP (both by ESP32Async)
@@ -35,7 +37,7 @@
 #include <vector>
 #include <algorithm>
 
-#include "page.h"   // APP_VERSION, INDEX_HTML and WIFI_HTML (generated from VERSION and web/)
+#include "page.h"   // APP_VERSION, PAGE_ETAG, INDEX_HTML and WIFI_HTML (generated from VERSION and web/)
 
 // ---------- options ----------
 #define DEVICE_HOSTNAME "zonecontrol"   // page at http://zonecontrol.local
@@ -46,7 +48,8 @@
 
 const unsigned long CONNECT_TIMEOUT_MS = 20000;   // give up on a connection attempt after this
 const unsigned long RETRY_SAVED_MS     = 90000;   // retry the saved network this often while the hotspot is up
-const unsigned long LOST_TO_PORTAL_MS  = 60000;   // open the hotspot after this long without Wi-Fi
+const unsigned long RETRY_QUIET_MS     = 10000;   // ...and this often when it isn't (nothing to disturb)
+const unsigned long LOST_RETRY_MS      = 60000;   // after this long without Wi-Fi, restart the connection ourselves
 const unsigned long AP_LINGER_MS       = 30000;   // keep the hotspot this long after connecting (if no one is on it)
 const unsigned long AP_MAX_LINGER_MS   = 300000;  // ...and never longer than this
 
@@ -129,6 +132,15 @@ static bool onHotspot(AsyncWebServerRequest* r) {
   return apOn && r->client() && r->client()->localIP() == WiFi.softAPIP();
 }
 
+// Every POST must carry this header. A browser won't add a custom header to a
+// request from another site without asking first (a CORS preflight), and this
+// server never says yes, so other web pages can't change the settings.
+static bool rejectForeign(AsyncWebServerRequest* r) {
+  if (r->hasHeader("X-PZC")) return false;
+  r->send(403, "text/plain", "Forbidden");
+  return true;
+}
+
 // ---------- amplifier discovery (runs in loop, never in a web handler) ----------
 static void doAmpScan() {
   int n = MDNS.queryService("pasconnect", "tcp");
@@ -205,14 +217,14 @@ static void onConnected() {
   net = NET_ONLINE;
   onlineSince = millis();
   offlineSince = 0;
+  String ip = WiFi.localIP().toString();
+  lock();   // savedSsid is read by the /wifi/status handler on the web server's task
   if (tryIsNew || trySsid != savedSsid || tryPass != savedPass) {
     savedSsid = trySsid;
     savedPass = tryPass;
     wifiPrefs.putString("ssid", savedSsid);
     wifiPrefs.putString("pass", savedPass);
   }
-  String ip = WiFi.localIP().toString();
-  lock();
   if (tryIsNew || portalState == "connecting") {
     portalState = "connected";
     portalSsid = trySsid;
@@ -239,7 +251,9 @@ static void onConnectFailed() {
     unlock();
   }
   Serial.printf("Couldn't connect to \"%s\" (reason %u)\n", trySsid.c_str(), r);
-  startAP();
+  // Only open the hotspot when there's no saved network to fall back on. With one
+  // saved, keep retrying it quietly; BOOT-hold or "Change Wi-Fi network" reopen setup.
+  if (!savedSsid.length()) startAP();
 }
 
 static void forgetWifi() {
@@ -291,7 +305,7 @@ static void updateLed() {
   if (LED_PIN < 0) return;
   bool on;
   if (net == NET_ONLINE && WiFi.status() == WL_CONNECTED) on = false;
-  else if (net == NET_CONNECTING) on = (millis() / 150) % 2;
+  else if (net == NET_CONNECTING || !apOn) on = (millis() / 150) % 2;
   else on = (millis() / 1000) % 2;
   digitalWrite(LED_PIN, on ? HIGH : LOW);
 }
@@ -308,6 +322,17 @@ static void checkResetButton() {
 
 // ---------- web handlers: control page ----------
 static void sendPage(AsyncWebServerRequest* req, const char* html) {
+  // The ETag changes whenever the page does, so a browser that already has it
+  // gets a tiny "304 Not Modified" instead of the whole page again.
+  const String etag = String("\"") + PAGE_ETAG + (html == WIFI_HTML ? "-w\"" : "-i\"");
+  auto inm = req->getHeader("If-None-Match");
+  if (inm && inm->value() == etag) {
+    AsyncWebServerResponse* res = req->beginResponse(304);
+    res->addHeader("ETag", etag);
+    res->addHeader("Cache-Control", "no-cache");
+    req->send(res);
+    return;
+  }
   // Sent in pieces with a "filler" callback: this works with both the current
   // ESP32Async library and older ESPAsyncWebServer versions.
   const size_t total = strlen(html);
@@ -320,6 +345,7 @@ static void sendPage(AsyncWebServerRequest* req, const char* html) {
         return n;
       });
   res->addHeader("Cache-Control", "no-cache");
+  res->addHeader("ETag", etag);
   req->send(res);
 }
 
@@ -338,8 +364,10 @@ static void handleGetConfig(AsyncWebServerRequest* req) {
   j += scanning ? "true" : "false";
   j += ",\"devices\":";
   j += devicesJson;
-  j += ",\"ui\":";
-  j += uiJson;
+  // Sent as a string the page parses itself, so a damaged value can't break the whole reply.
+  j += ",\"ui\":\"";
+  j += jsonEscape(uiJson);
+  j += "\"";
   j += ",\"fw\":\"" APP_VERSION "\"";
   j += ",\"wifi\":";
   j += wifi;
@@ -351,6 +379,7 @@ static void handleGetConfig(AsyncWebServerRequest* req) {
 }
 
 static void handlePostConfig(AsyncWebServerRequest* req) {
+  if (rejectForeign(req)) return;
   String ip = req->hasParam("ampIp", true) ? req->getParam("ampIp", true)->value() : ampIp;
   String ui = req->hasParam("ui", true) ? req->getParam("ui", true)->value() : uiJson;
   ip.trim();
@@ -369,12 +398,14 @@ static void handlePostConfig(AsyncWebServerRequest* req) {
 }
 
 static void handleAmpScan(AsyncWebServerRequest* req) {
+  if (rejectForeign(req)) return;
   scanning = true;
   scanRequested = true;
   req->send(202, "application/json", "{\"ok\":true}");
 }
 
 static void handleForget(AsyncWebServerRequest* req) {
+  if (rejectForeign(req)) return;
   forgetRequested = true;
   forgetAt = millis() + 800;   // let the reply get out first
   req->send(200, "application/json", "{\"ok\":true,\"ap\":\"" + jsonEscape(apName) + "\"}");
@@ -397,6 +428,7 @@ static void handleWifiScan(AsyncWebServerRequest* req) {
 
 static void handleWifiSave(AsyncWebServerRequest* req) {
   if (!onHotspot(req)) { req->send(403, "text/plain", "Only available on the setup hotspot"); return; }
+  if (rejectForeign(req)) return;
   String ssid = req->hasParam("ssid", true) ? req->getParam("ssid", true)->value() : "";
   String pass = req->hasParam("pass", true) ? req->getParam("pass", true)->value() : "";
   if (!ssid.length() || ssid.length() > 32 || pass.length() > 64 || (pass.length() && pass.length() < 8)) {
@@ -515,16 +547,19 @@ void loop() {
     }
     case NET_ONLINE:
       if (WiFi.status() != WL_CONNECTED) {
+        // Auto-reconnect tries first; if that hasn't worked after a minute, fall back to our
+        // own retry loop (NET_IDLE). The hotspot is not reopened (see onConnectFailed).
         if (!offlineSince) { offlineSince = millis(); Serial.println("Wi-Fi lost, reconnecting..."); }
-        if (!apOn && millis() - offlineSince > LOST_TO_PORTAL_MS) startAP();
+        else if (millis() - offlineSince > LOST_RETRY_MS) { WiFi.disconnect(); net = NET_IDLE; lastRetry = millis(); }
       } else {
         if (offlineSince) { offlineSince = 0; onlineSince = millis(); startMdns(); Serial.println("Wi-Fi back"); }
         if (apOn && millis() - onlineSince > AP_LINGER_MS &&
             (WiFi.softAPgetStationNum() == 0 || millis() - onlineSince > AP_MAX_LINGER_MS)) stopAP();
       }
       break;
-    case NET_IDLE:   // hotspot open; keep trying the saved network when no one is using the hotspot
-      if (savedSsid.length() && millis() - lastRetry > RETRY_SAVED_MS && WiFi.softAPgetStationNum() == 0)
+    case NET_IDLE:   // keep trying the saved network (with the hotspot up, only when no one is using it)
+      if (savedSsid.length() && (apOn ? millis() - lastRetry > RETRY_SAVED_MS && WiFi.softAPgetStationNum() == 0
+                                      : millis() - lastRetry > RETRY_QUIET_MS))
         beginAttempt(savedSsid, savedPass, false);
       break;
   }

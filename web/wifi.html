@@ -138,7 +138,7 @@ $('#form').onsubmit = async e => {
   if (pass && (pass.length < 8 || pass.length > 64)) { result('bad', '<h3>Check the password</h3><p>Wi‑Fi passwords are 8 to 64 characters.</p>'); return; }
   $('#go').disabled = true;
   try {
-    const r = await fetch('/wifi/save', {method: 'POST', body: new URLSearchParams({ssid, pass})});
+    const r = await fetch('/wifi/save', {method: 'POST', headers: {'X-PZC': '1'}, body: new URLSearchParams({ssid, pass})});
     if (!r.ok) throw new Error(await r.text());
   } catch (err) {
     $('#go').disabled = false;
