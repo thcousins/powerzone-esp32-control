@@ -2,7 +2,7 @@
 
 A simple, touch-friendly control page for **Blaze / Sonance PowerZone Connect** amplifiers, hosted on an ESP32.
 
-**Version 1.6.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
+**Version 1.7.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
 
 ### Master
 
@@ -22,9 +22,14 @@ The master's state is stored on the amplifier (in the integrator field `SETUP.SY
 
 Along the bottom, a mini **level meter for every input** shows which sources have signal (red dot = clipping). Press and hold an input's ⚙ to set its **sensitivity** (+14 dBu, +4 dBu, −10 dBV, Mic) and **gain/trim** (±15 dB). Unused inputs can be hidden in Settings.
 
-### Power: set the amp's Auto-on mode correctly
+### Power and standby
 
-Set the amplifier's **Auto on** mode to **Audio** (wakes when music starts) or **Network only**, in Settings → Advanced options → Power on this page or in the amp's own web page. Avoid the **Eco** modes: they switch the amp's network off in standby, so this page can't reach it until it wakes by itself. A banner shows when the amp is in standby or can't be reached. In standby the banner has a **Wake up** button that switches the amp on over the network (this needs Audio or Network only mode; in the Eco modes the amp can't be reached while asleep). With no audio playing, the amp goes back to standby after its standby time.
+When no audio has played for its standby time, the amp goes into standby and its power LED pulses. Normally it wakes by itself as soon as audio reaches one of its inputs. A banner on this page shows when the amp is in standby or can't be reached. In standby the banner has a **Wake up** button that switches the amp on over the network, for times when you want it on before any audio plays.
+
+For that to work, the amp has to stay on the network while it's in standby. Two things need to be right:
+
+1. **Auto-on mode: Audio or Network only.** Set this in Settings → Advanced options → Power on this page, or in the amp's own web page. Avoid the **Eco** modes: they switch the amp's network off in standby, so nothing can reach it until audio wakes it.
+2. **The amp keeps its IP address in standby.** See [The amp's IP address](#the-amps-ip-address) below.
 
 ### Fast start
 
@@ -71,7 +76,34 @@ Changes made anywhere else (the amp's own web UI, a wall controller, another tab
 4. Pick your staff network, enter its password and tap **Connect**. The page shows the controller's new address.
 5. Rejoin your usual network and open `http://zonecontrol.local/` or that address. The page searches for the amplifier; if it's not found, enter its IP in Settings (⚙).
 
-Give both the ESP32 and the amplifier fixed addresses (DHCP reservations on the router) for a permanent install.
+### Web address
+
+The page is at `http://zonecontrol.local/` by default. To change the name (for example, one per venue when you have several controllers), go to Settings → Advanced options → **Web address**, enter a new name and press Save. The name can use letters, digits and hyphens. The controller first checks that no other device on the network already uses that name; if one does, it keeps the old name and the page says so. Otherwise it switches, and the page moves to the new address by itself. The old address stops working, so update any home-screen icons and bookmarks. The controller's IP address keeps working whatever the name is.
+
+`.local` names need a device that supports them (Apple devices, Windows 10 and later, and most recent Android phones and tablets). If the device you're using can't reach the new name, the page stays where it is and shows the controller's IP address instead. Your router may keep showing the old name until the controller next reconnects to Wi‑Fi.
+
+Give the ESP32 a fixed address (a DHCP reservation on the router is fine). Give the amplifier a **static IP set on the amplifier itself**: see below.
+
+### The amp's IP address
+
+**Symptom:** the amp is in standby (LED pulsing), and this page, a Wall‑M controller and the amp's own web page all say it can't be reached. Your router or UniFi still lists it as online, but with an address like **169.254.x.x**.
+
+**What's happening:** on DHCP, the amp has to renew its address lease from the router from time to time. In standby the renewal can fail. When the lease runs out, the amp falls back to a self-assigned 169.254.x.x address. It's still plugged in, so the switch sees it, but nothing on your normal subnet can talk to it. It stays like that until it's power-cycled, when it asks for an address again and gets one.
+
+**Fix:** set a static IP in the amp's own web page (network settings → Static), using an address **outside** the router's DHCP pool. With a static address the amp never needs a lease, so there's nothing to lose. Then put that address in Settings → **Amplifier IP** here (or leave it blank to find the amp automatically).
+
+**Why not just a DHCP reservation (UniFi "Fixed IP Address")?** A reservation only decides *which* address the router gives out. The amp still gets it by DHCP and still has to renew it, and the renewal is the step that fails in standby. A reservation may be enough if your amp's firmware renews properly in standby. Test it as below before relying on it.
+
+**Testing that it's fixed:** the problem only shows up when a lease runs out while the amp is in standby. UniFi can't revoke a lease from the router side, and the default lease lasts a day, so shorten it to make the test quick:
+
+1. In UniFi: Settings → Networks → the amp's network → DHCP → **Lease Time**: set it to 300 seconds (5 minutes). This affects every device on that network while the test runs.
+2. Let the amp go to standby: stop audio and wait for its standby time (Settings → Advanced options → Power). Setting it briefly to 5 minutes speeds this up.
+3. Wait at least 15 minutes (three lease periods) with the LED pulsing.
+4. Check that UniFi still shows the amp at its normal address (not 169.254.x.x), and that this page shows the standby banner, not "Can't reach the amplifier". Press **Wake up**: the amp should switch on.
+5. Put the lease time back to what it was (UniFi's default is 86400 seconds, one day).
+
+If the amp ends up on 169.254.x.x during the test, its DHCP renewal fails in standby: use a static IP set on the amp. With a static IP the same test should pass every time.
+
 
 ### Wi‑Fi details
 
@@ -88,6 +120,7 @@ Stored on the ESP32, so every tablet shares them:
 
 - **Amplifier IP**: leave blank to use the first amplifier found automatically
 - **Screen title**
+- **Web address** (the controller's `.local` name)
 - **Per zone**: show/hide, and a **maximum volume** cap
 - **Per input**: show/hide (the noise generator is hidden by default)
 

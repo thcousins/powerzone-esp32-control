@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7 (2026-12-05)
+
+Update the firmware and the page together.
+
+- **Web address in Settings.** Settings → Advanced options → Web address changes the controller's name (`http://<name>.local`). The controller refuses a name another device already uses. After saving, the page moves to the new address once it answers.
+- **README:** a new section explains why an amplifier on DHCP can drop off the network in standby (it ends up on a 169.254.x.x address), how to fix it with a static IP set on the amp, and how to test the fix.
+
 ## 1.6 (2026-12-05)
 
 - The standby banner has a **Wake up** button that switches the amplifier on over the network. It works in the Audio and Network only power modes. In the Eco modes the amplifier's network is off while it sleeps, so nothing can reach it.

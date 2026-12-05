@@ -166,6 +166,7 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
 .muted{color:var(--muted)}
 .check{display:flex;gap:10px;align-items:center;margin:0 0 6px;font-weight:600;cursor:pointer}.check input{width:22px;height:22px;accent-color:#6f5fe0}
 .demotag{flex:none;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--master);background:#23213a;border:1px solid #3a3560;border-radius:6px;padding:3px 7px}
+.hostrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.hostrow input{flex:1;min-width:120px;max-width:260px}
 .wifibox{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 .mrow{display:flex;align-items:center;gap:10px;margin-bottom:8px}
 .mrow>span:first-child{width:14px;color:var(--muted);font-size:13px}
@@ -337,6 +338,15 @@ dialog.sheet{color:var(--text)}dialog::backdrop{background:#000a}
       </tbody>
     </table></div>
     <p class="hint"><strong>Recommended: Audio</strong> (wakes when music starts) or <strong>Network only</strong>. Avoid the <strong>Eco</strong> modes: they switch the network off in standby, so this page can't reach the amplifier until it wakes by itself.</p>
+
+    <section id="hostSec" hidden>
+      <h3>Web address</h3>
+      <div class="field">
+        <label for="host">Controller name</label>
+        <div class="hostrow"><span>http://</span><input id="host" maxlength="63" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="zonecontrol"><span>.local</span></div>
+        <p class="hint">Letters, digits and hyphens. After saving, this page moves to the new address, and the old one stops working; update any home-screen icons and bookmarks. The controller's IP address keeps working either way.</p>
+      </div>
+    </section>
 
     <section id="wifiSec" hidden>
       <h3>Controller Wi‑Fi</h3>
@@ -589,10 +599,11 @@ async function findAmps(secs) {   // ask the ESP32 to search for amplifiers, the
   try { await fetch('api/scan', post()); } catch (_) { return; }
   for (let i = 0; i < secs; i++) { await sleep(1000); await refreshDevices(); if (!cfg.scanning) break; }
 }
-async function saveCfg() {
+async function saveCfg(host) {
   if (demoMode) { try { localStorage.setItem('pzdemoui', JSON.stringify(demoUi)); } catch (_) {} return; }
   if (api) {
     const body = new URLSearchParams({ampIp: cfg.ampIp || '', ui: JSON.stringify(U())});
+    if (cfg.host) body.set('host', host || cfg.host);   // older controller firmware has no name setting
     const r = await fetch('api/config', post(body));
     if (!r.ok) throw new Error('Save failed: ' + await r.text());
   } else {
@@ -1368,6 +1379,8 @@ function renderSettings() {
   $('#scan').hidden = !api; $('#apiNote').hidden = api;
   $('#demo').checked = demoMode;
   $('#ip').disabled = $('#scan').disabled = demoMode;
+  $('#host').value = cfg.host || '';
+  $('#hostSec').hidden = !api || demoMode || !cfg.host;
   renderFound(); renderSettingsAmp(); renderWifi();
   loadedForm = formState(); markDirty();
 }
@@ -1376,7 +1389,7 @@ function renderWifi() {
   $('#wifiSec').hidden = !api || !w;
   if (!w) return;
   const sig = w.rssi > -60 ? 'strong' : w.rssi > -70 ? 'good' : w.rssi > -80 ? 'weak' : 'very weak';
-  $('#wifiInfo').textContent = w.ssid ? `Connected to ${w.ssid} (${sig} signal) · ${w.ip} · http://${w.host}.local` : 'Not connected.';
+  $('#wifiInfo').textContent = w.ssid ? `Connected to ${w.ssid} (${sig} signal) · ${w.ip} · http://${cfg.host || w.host}.local` : 'Not connected.';
   $('#apName').textContent = w.ap || 'ZoneControl';
 }
 holdable($('#wifiForget'), async () => {
@@ -1427,8 +1440,38 @@ $('#scan').onclick = async () => {
   await findAmps(15);
   cfg.scanning = false; renderFound();
 };
+/* Web address (mDNS name). The controller checks that no other device uses the name before it
+   switches. "Does the new address answer?" is a no-cors fetch: it succeeds if anything replies. */
+const hostOk = h => /^(?!-)[a-z0-9-]{1,63}(?<!-)$/.test(h);
+const hostUrl = h => `http://${h}.local${location.port ? ':' + location.port : ''}/`;
+async function answers(url, ms) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
+  try { await fetch(url, {mode: 'no-cors', cache: 'no-store', signal: ac.signal}); return true; }
+  catch (_) { return false; } finally { clearTimeout(t); }
+}
+async function moveTo(h) {
+  const url = hostUrl(h);
+  toast(`Checking ${h}.local…`);
+  for (let i = 0; ; i++) {   // the controller spends up to 2 s asking the network whether the name is free
+    if (i === 10) return toast("The controller didn't confirm the new name. Reload this page to check it.", true);
+    await sleep(1000);
+    let c; try { c = await (await fetch('api/config', {cache: 'no-store'})).json(); } catch (_) { continue; }
+    if (c.hostTaken === h) { toast(`${h}.local is already used by another device on the network. Choose another name.`, true); loadedForm = ''; return render(); }
+    if (c.host === h) { cfg.host = h; break; }
+  }
+  toast(`Moving to ${url}…`);
+  for (let i = 0; i < 8; i++) {   // the new name can take a few seconds to reach this device
+    if (await answers(url + 'api/config', 2500)) { location.href = url + '#settings'; return; }
+    await sleep(1000);
+  }
+  toast(`Saved. This device can't reach ${url} yet; it may not support .local names. The controller is still at http://${(cfg.wifi && cfg.wifi.ip) || location.host}/.`, true);
+}
+
 $('#save').onclick = async () => {
   const oldIp = cfg.ampIp || '';
+  const newHost = $('#host').value.trim().toLowerCase().replace(/\.local\.?$/, '');
+  const hostChanged = api && !demoMode && !!cfg.host && newHost !== cfg.host;
+  if (hostChanged && !hostOk(newHost)) return toast('Web address: use letters, digits and hyphens (up to 63), not starting or ending with a hyphen.', true);
   cfg.ampIp = $('#ip').value.trim();
   const u = U(); u.title = $('#ttl').value.trim();
   const ampCmds = [];
@@ -1447,12 +1490,13 @@ $('#save').onclick = async () => {
       if (v !== '' && v !== regs[r]) { ampCmds.push(`SET ${r} ${v}`); regs[r] = v; }
     });
   }
-  try { await saveCfg(); } catch (e) { return toast(e.message, true); }
+  try { await saveCfg(hostChanged && newHost); } catch (e) { return toast(e.message, true); }
   // shown as saved straight away (regs updated above); the amp's answer, or a failure, corrects them
   ampCmds.forEach(c => { const get = 'GET ' + c.split(' ')[1]; cmd(c).then(() => cmd(get).catch(() => {}), e => fail(e, get)); });
   toast('Settings saved');
   loadedForm = '';   // stay on Settings: re-render from what was saved, so Save greys out and Back needs no question
   if (cfg.ampIp !== oldIp || !wsOpen) connect(); else render();
+  if (hostChanged) moveTo(newHost);
 };
 // Back with unsaved changes asks first (Save is lit only when something changed).
 $('#setBack').onclick = e => {

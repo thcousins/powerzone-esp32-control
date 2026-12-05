@@ -40,7 +40,7 @@
 #include "page.h"   // APP_VERSION, PAGE_ETAG, INDEX_HTML and WIFI_HTML (generated from VERSION and web/)
 
 // ---------- options ----------
-#define DEVICE_HOSTNAME "zonecontrol"   // page at http://zonecontrol.local
+#define DEVICE_HOSTNAME "zonecontrol"   // default name: page at http://zonecontrol.local (changeable in Settings)
 #define AP_PREFIX       "ZoneControl-"  // setup hotspot name, followed by 4 hex digits
 #define AP_PASSWORD     ""              // "" = open hotspot; or 8+ characters
 #define LED_PIN         2               // FireBeetle 2 ESP32-E onboard LED; -1 to disable
@@ -61,6 +61,10 @@ SemaphoreHandle_t stateLock;
 // ---------- page settings (shared by every screen) ----------
 String ampIp;                 // saved amplifier address ("" = use the first one found)
 String uiJson = "{}";         // page settings (title, hidden zones/inputs, volume caps), stored as-is
+String hostName = DEVICE_HOSTNAME;   // mDNS name: http://<hostName>.local
+String pendingHost;                  // a new name from Settings, checked and applied by loop()
+String takenHost;                    // the last new name refused because another device uses it
+volatile bool mdnsRestart = false;
 String devicesJson = "[]";    // last mDNS search result
 volatile bool scanRequested = false;
 volatile bool scanning = false;
@@ -115,6 +119,16 @@ static bool validHost(const String& s) {
   return true;
 }
 
+// One DNS label: 1-63 of a-z, 0-9 and '-', not starting or ending with '-'.
+static bool validLabel(const String& s) {
+  if (!s.length() || s.length() > 63 || s[0] == '-' || s[s.length() - 1] == '-') return false;
+  for (size_t i = 0; i < s.length(); i++) {
+    char c = s[i];
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
+  }
+  return true;
+}
+
 static void lock()   { xSemaphoreTake(stateLock, portMAX_DELAY); }
 static void unlock() { xSemaphoreGive(stateLock); }
 
@@ -165,8 +179,11 @@ static void doAmpScan() {
 
 // ---------- Wi-Fi ----------
 static void startMdns() {
+  lock();
+  String h = hostName;
+  unlock();
   MDNS.end();
-  if (MDNS.begin(DEVICE_HOSTNAME)) MDNS.addService("http", "tcp", 80);
+  if (MDNS.begin(h.c_str())) MDNS.addService("http", "tcp", 80);
   else Serial.println("mDNS failed to start");
 }
 
@@ -234,8 +251,11 @@ static void onConnected() {
   unlock();
   scanRequested = true;
   startMdns();
+  lock();
+  String h = hostName;
+  unlock();
   Serial.printf("Connected to \"%s\". Open http://%s/ or http://%s.local/\n",
-                trySsid.c_str(), ip.c_str(), DEVICE_HOSTNAME);
+                trySsid.c_str(), ip.c_str(), h.c_str());
 }
 
 static void onConnectFailed() {
@@ -355,8 +375,7 @@ static void handleRoot(AsyncWebServerRequest* req) {
 
 static void handleGetConfig(AsyncWebServerRequest* req) {
   String wifi = "{\"ssid\":\"" + jsonEscape(WiFi.SSID()) + "\",\"rssi\":" + String(WiFi.RSSI()) +
-                ",\"ip\":\"" + WiFi.localIP().toString() + "\",\"host\":\"" DEVICE_HOSTNAME "\",\"ap\":\"" +
-                jsonEscape(apName) + "\"}";
+                ",\"ip\":\"" + WiFi.localIP().toString() + "\",\"ap\":\"" + jsonEscape(apName) + "\"}";
   lock();
   String j = "{\"ampIp\":\"";
   j += jsonEscape(ampIp);
@@ -367,6 +386,11 @@ static void handleGetConfig(AsyncWebServerRequest* req) {
   // Sent as a string the page parses itself, so a damaged value can't break the whole reply.
   j += ",\"ui\":\"";
   j += jsonEscape(uiJson);
+  j += "\"";
+  j += ",\"host\":\"";
+  j += hostName;   // validLabel: nothing to escape
+  j += "\",\"hostTaken\":\"";
+  j += takenHost;
   j += "\"";
   j += ",\"fw\":\"" APP_VERSION "\"";
   j += ",\"wifi\":";
@@ -382,8 +406,15 @@ static void handlePostConfig(AsyncWebServerRequest* req) {
   if (rejectForeign(req)) return;
   String ip = req->hasParam("ampIp", true) ? req->getParam("ampIp", true)->value() : ampIp;
   String ui = req->hasParam("ui", true) ? req->getParam("ui", true)->value() : uiJson;
+  lock();
+  String curHost = hostName;   // loop() writes it
+  unlock();
+  String host = req->hasParam("host", true) ? req->getParam("host", true)->value() : curHost;
   ip.trim();
   ui.trim();
+  host.trim();
+  host.toLowerCase();
+  if (!validLabel(host)) { req->send(400, "text/plain", "Invalid web address: use letters, digits and hyphens"); return; }
   if (ip.length() && !validHost(ip)) { req->send(400, "text/plain", "Invalid amplifier address"); return; }
   if (!ui.startsWith("{") || !ui.endsWith("}") || ui.length() > 3500) { req->send(400, "text/plain", "Invalid settings"); return; }
 
@@ -392,6 +423,11 @@ static void handlePostConfig(AsyncWebServerRequest* req) {
   uiJson = ui;
   prefs.putString("ip", ampIp);
   prefs.putString("ui", uiJson);
+  if (host != curHost) {
+    pendingHost = host;
+    takenHost = "";
+    mdnsRestart = true;   // checked and applied from loop(): an mDNS query blocks, which the web server's task mustn't
+  }
   unlock();
   Serial.printf("Settings saved. Amplifier: %s\n", ampIp.length() ? ampIp.c_str() : "(automatic)");
   req->send(200, "application/json", "{\"ok\":true}");
@@ -449,7 +485,7 @@ static void handleWifiSave(AsyncWebServerRequest* req) {
 static void handleWifiStatus(AsyncWebServerRequest* req) {
   lock();
   String j = "{\"state\":\"" + portalState + "\",\"ssid\":\"" + jsonEscape(portalSsid) +
-             "\",\"message\":\"" + jsonEscape(portalMsg) + "\",\"host\":\"" DEVICE_HOSTNAME "\",\"ap\":\"" +
+             "\",\"message\":\"" + jsonEscape(portalMsg) + "\",\"host\":\"" + hostName + "\",\"ap\":\"" +
              jsonEscape(apName) + "\",\"saved\":\"" + jsonEscape(savedSsid) + "\"}";
   unlock();
   AsyncWebServerResponse* res = req->beginResponse(200, "application/json", j);
@@ -471,6 +507,8 @@ void setup() {
   ampIp = prefs.getString("ip", "");
   uiJson = prefs.getString("ui", "{}");
   if (!uiJson.startsWith("{")) uiJson = "{}";
+  hostName = prefs.getString("host", DEVICE_HOSTNAME);
+  if (!validLabel(hostName)) hostName = DEVICE_HOSTNAME;
 
   wifiPrefs.begin("wifi", false);
   savedSsid = wifiPrefs.getString("ssid", "");
@@ -483,7 +521,7 @@ void setup() {
   apName = buf;
 
   WiFi.persistent(false);         // credentials live only in our own NVS namespace
-  WiFi.setHostname(DEVICE_HOSTNAME);
+  WiFi.setHostname(hostName.c_str());
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);           // faster replies
   WiFi.setAutoReconnect(true);
@@ -535,6 +573,26 @@ void loop() {
     String s = pendingSsid, p = pendingPass;
     unlock();
     beginAttempt(s, p, true);
+  }
+
+  if (mdnsRestart) {
+    mdnsRestart = false;
+    lock();
+    String h = pendingHost;
+    unlock();
+    // Refuse a name another device already answers to (the page shows why).
+    IPAddress other = net == NET_ONLINE ? MDNS.queryHost(h.c_str(), 2000) : IPAddress();
+    bool taken = !(other == IPAddress()) && !(other == WiFi.localIP());
+    lock();
+    if (taken) takenHost = h;
+    else { hostName = h; prefs.putString("host", h); }
+    unlock();
+    if (taken) Serial.printf("%s.local is already used by %s\n", h.c_str(), other.toString().c_str());
+    else {
+      WiFi.setHostname(h.c_str());   // the router sees the new name at the next DHCP request
+      if (net == NET_ONLINE) startMdns();
+      Serial.printf("Web address is now http://%s.local/\n", h.c_str());
+    }
   }
 
   switch (net) {
