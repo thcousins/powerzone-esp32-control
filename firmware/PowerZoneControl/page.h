@@ -1,8 +1,8 @@
 // GENERATED FILE - do not edit. Edit VERSION and the files in web/, then run tools/build_page.py
 #pragma once
 
-#define APP_VERSION "1.7"
-#define PAGE_ETAG "83e43b788fad"
+#define APP_VERSION "1.8"
+#define PAGE_ETAG "3c04747dae63"
 
 static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 <html lang="en">
@@ -174,6 +174,8 @@ select,input[type=text],input[type=number],input:not([type]){height:44px;border-
 .demotag{flex:none;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--master);background:#23213a;border:1px solid #3a3560;border-radius:6px;padding:3px 7px}
 .hostrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.hostrow input{flex:1;min-width:120px;max-width:260px}
 .wifibox{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.netgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px 14px;width:100%;max-width:560px}
+.netgrid label{display:block;margin-bottom:4px;font-size:14px;color:var(--muted)}.netgrid input{width:100%}
 .mrow{display:flex;align-items:center;gap:10px;margin-bottom:8px}
 .mrow>span:first-child{width:14px;color:var(--muted);font-size:13px}
 .scale{position:relative;height:16px;margin:0 19px 0 24px;font-size:11px;color:var(--muted)}
@@ -362,6 +364,25 @@ dialog.sheet{color:var(--text)}dialog::backdrop{background:#000a}
       </div>
       <p class="hint">The controller restarts as a Wi‑Fi hotspot called <b id="apName">ZoneControl</b>. Join it from a phone and a setup page opens where you can choose the new network. This page stops working until that's done. You can also hold the BOOT button on the board for 5 seconds.</p>
     </section>
+
+    <section id="ethSec" hidden>
+      <h3>Controller network (Ethernet)</h3>
+      <div class="wifibox">
+        <p class="hint" id="ethInfo" style="margin:0"></p>
+        <div class="seg" id="ethMode">
+          <button type="button" data-m="dhcp">Automatic (DHCP)</button>
+          <button type="button" data-m="static">Fixed IP</button>
+        </div>
+        <div class="netgrid" id="ethFields">
+          <div><label for="ethIp">IP address</label><input id="ethIp" class="netin" inputmode="decimal" autocomplete="off" placeholder="192.168.1.20"></div>
+          <div><label for="ethMask">Subnet mask</label><input id="ethMask" class="netin" inputmode="decimal" autocomplete="off" placeholder="255.255.255.0"></div>
+          <div><label for="ethGw">Gateway (router)</label><input id="ethGw" class="netin" inputmode="decimal" autocomplete="off" placeholder="192.168.1.1"></div>
+          <div><label for="ethDns">DNS server (optional)</label><input id="ethDns" class="netin" inputmode="decimal" autocomplete="off" placeholder="Same as gateway"></div>
+        </div>
+        <button id="ethApply" class="btn ghost hold" type="button">Hold to apply and restart</button>
+      </div>
+      <p class="hint">The controller restarts with the new settings, and this page follows it to the new address. Choose a fixed IP outside the router's DHCP range. If the controller can't be reached afterwards, hold the button on the board for 5 seconds: it goes back to Automatic.</p>
+    </section>
     </details>
   </div></section>
 
@@ -428,7 +449,7 @@ dialog.sheet{color:var(--text)}dialog::backdrop{background:#000a}
    SETUP.SYSTEM.CUSTOM1 so every screen shares it. */
 'use strict';
 // Stamped from the VERSION file by tools/build_page.py; shows "dev" when the file is opened unbuilt.
-const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.7');
+const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.8');
 const LETTERS = 'ABCDEFGH';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1369,7 +1390,7 @@ function opts(list, cur) {
 }
 /* Save lights up only when the form differs from what was loaded (Demo applies at once, so
    it doesn't count). The page re-renders on every reconnect attempt: that must not wipe unsaved edits. */
-const formState = () => JSON.stringify($$('#settingsView input:not(#demo), #settingsView select')
+const formState = () => JSON.stringify($$('#settingsView input:not(#demo):not(.netin), #settingsView select')
   .map(e => e.type === 'checkbox' ? e.checked : e.value));
 let loadedForm = '';   // '' = not showing the settings page
 function markDirty() { $('#save').disabled = formState() === loadedForm; }
@@ -1387,7 +1408,7 @@ function renderSettings() {
   $('#ip').disabled = $('#scan').disabled = demoMode;
   $('#host').value = cfg.host || '';
   $('#hostSec').hidden = !api || demoMode || !cfg.host;
-  renderFound(); renderSettingsAmp(); renderWifi();
+  renderFound(); renderSettingsAmp(); renderWifi(); renderEth();
   loadedForm = formState(); markDirty();
 }
 function renderWifi() {
@@ -1398,6 +1419,57 @@ function renderWifi() {
   $('#wifiInfo').textContent = w.ssid ? `Connected to ${w.ssid} (${sig} signal) · ${w.ip} · http://${cfg.host || w.host}.local` : 'Not connected.';
   $('#apName').textContent = w.ap || 'ZoneControl';
 }
+/* Ethernet boards (PoE-P4): network status, and DHCP or a fixed IP. Kept out of the Save
+   button: applying it restarts the controller, so it has its own hold-to-apply button. */
+let ethMode = 'dhcp', ethShown = false;
+function renderEth() {
+  const e = cfg.eth;
+  $('#ethSec').hidden = !api || demoMode || !e;
+  if (!e) return;
+  const link = !e.ok ? "The controller's Ethernet hardware didn't start."
+    : !e.link ? 'No network cable detected.'
+    : e.ip ? `Connected by cable (${e.speed} Mbit/s${e.full ? '' : ', half duplex'}) · ${e.ip} · http://${cfg.host}.local`
+    : 'Cable connected, waiting for an address…';
+  $('#ethInfo').textContent = link + (e.mode === 'static' ? ' · fixed IP' : e.ip ? ' · from DHCP' : '');
+  if (ethShown && loadedForm) return;   // don't overwrite fields being edited
+  ethShown = true;
+  ethMode = e.mode === 'static' ? 'static' : 'dhcp';
+  // Fixed-IP fields start from the saved values, or from what DHCP handed out
+  $('#ethIp').value = e.sip || e.ip || '';
+  $('#ethMask').value = e.mask || e.curMask || '';
+  $('#ethGw').value = e.gw || e.curGw || '';
+  $('#ethDns').value = e.dns || '';
+  renderEthMode();
+}
+function renderEthMode() {
+  $$('#ethMode button').forEach(b => b.classList.toggle('on', b.dataset.m === ethMode));
+  $('#ethFields').hidden = ethMode !== 'static';
+}
+$$('#ethMode button').forEach(b => b.onclick = () => { ethMode = b.dataset.m; renderEthMode(); });
+const ipOk = v => /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(v) && v.split('.').every(n => +n <= 255);
+holdable($('#ethApply'), async () => {
+  const v = id => $(id).value.trim();
+  const f = {mode: ethMode, ip: v('#ethIp'), mask: v('#ethMask'), gw: v('#ethGw'), dns: v('#ethDns')};
+  if (ethMode === 'static') {
+    if (!ipOk(f.ip)) return toast('Check the IP address.', true);
+    if (!ipOk(f.mask)) return toast('Check the subnet mask (for example 255.255.255.0).', true);
+    if (!ipOk(f.gw)) return toast("Check the gateway (usually the router's address).", true);
+    if (f.dns && !ipOk(f.dns)) return toast('Check the DNS server address, or leave it blank.', true);
+  }
+  const body = new URLSearchParams(f);
+  let r;
+  try { r = await fetch('api/net', post(body)); } catch (_) { return toast("Couldn't reach the controller.", true); }
+  if (!r.ok) return toast((await r.text()) || "The controller didn't accept those settings.", true);
+  // After the restart: a fixed IP is known; with DHCP the .local name is the way back.
+  const url = ethMode === 'static' ? `http://${f.ip}/` : hostUrl(cfg.host);
+  toast(`Restarting… this page will move to ${url}`);
+  await sleep(4000);
+  for (let i = 0; i < 20; i++) {
+    if (await answers(url + 'api/config', 2500)) { location.href = url + '#settings'; return; }
+    await sleep(1500);
+  }
+  toast(`The controller hasn't answered at ${url} yet. Try that address in a minute, or check the router's device list.`, true);
+});
 holdable($('#wifiForget'), async () => {
   try { await fetch('api/wifi/forget', post()); } catch (_) {}
   toast(`Restarting as Wi‑Fi hotspot ${(cfg.wifi && cfg.wifi.ap) || 'ZoneControl'}. Join it from a phone to choose the new network.`);
@@ -1470,7 +1542,7 @@ async function moveTo(h) {
     if (await answers(url + 'api/config', 2500)) { location.href = url + '#settings'; return; }
     await sleep(1000);
   }
-  toast(`Saved. This device can't reach ${url} yet; it may not support .local names. The controller is still at http://${(cfg.wifi && cfg.wifi.ip) || location.host}/.`, true);
+  toast(`Saved. This device can't reach ${url} yet; it may not support .local names. The controller is still at http://${(cfg.wifi && cfg.wifi.ip) || (cfg.eth && cfg.eth.ip) || location.host}/.`, true);
 }
 
 $('#save').onclick = async () => {

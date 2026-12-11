@@ -1,8 +1,8 @@
 # PowerZone Zone Control
 
-A simple, touch-friendly control page for **Blaze / Sonance PowerZone Connect** amplifiers, hosted on an ESP32.
+A simple, touch-friendly control page for **Blaze / Sonance PowerZone Connect** amplifiers, hosted on an ESP32. It runs on Wi‑Fi ESP32 boards and on the wired **M5Stack Unit PoE‑P4** (Ethernet with Power over Ethernet).
 
-**Version 1.7.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
+**Version 1.8.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
 
 ### Master
 
@@ -57,21 +57,40 @@ Tablet / phone browser  ──http──▶  ESP32 (hosts the page, stores setti
         └──────── ws://<amp>/ws ────────▶  PowerZone Connect amplifier
 ```
 
-The page talks directly to the amplifier's WebSocket API, documented in Sonance's *Open API for Installers* (API 1.5, firmware 1.8+). The ESP32 serves the page, keeps shared settings in flash, searches for amplifiers with mDNS (`_pasconnect._tcp`), and runs its own Wi‑Fi setup hotspot.
+The page talks directly to the amplifier's WebSocket API, documented in Sonance's *Open API for Installers* (API 1.5, firmware 1.8+). The ESP32 serves the page, keeps shared settings in flash, searches for amplifiers with mDNS (`_pasconnect._tcp`), and connects to the network by Wi‑Fi (with its own setup hotspot) or by cable, depending on the board.
 
 Changes made anywhere else (the amp's own web UI, a wall controller, another tablet) appear on every open screen, because the page subscribes to register updates (`SUBSCRIBE REG`). Level meters use `SUBSCRIBE DYN 10` (at most 10 updates a second) and stop while the screen is off.
 
 ## Requirements
 
-- An ESP32 board (developed for the DFRobot FireBeetle 2 ESP32-E; "ESP32 Dev Module" works for most boards)
-- Arduino IDE 2 with the **esp32 by Espressif** board package
+- One of:
+  - **M5Stack Unit PoE‑P4** (ESP32‑P4, wired Ethernet, powered by PoE or USB‑C). Recommended for permanent installs.
+  - An ESP32 Wi‑Fi board (developed for the DFRobot FireBeetle 2 ESP32‑E; "ESP32 Dev Module" works for most boards)
+- Arduino IDE 2 with a board package for your board (see below)
 - Libraries from the Library Manager: **ESP Async WebServer** and **Async TCP**, both by *ESP32Async*
-- A PowerZone Connect amplifier on firmware 1.8 or later, on the same network as the ESP32 and the tablets
+- A PowerZone Connect amplifier on firmware 1.8 or later, on the same network as the controller and the tablets
 
-## Setup
+The same sketch builds for both kinds of board. The board you select in Arduino IDE decides which network code goes in: ESP32‑P4 boards get Ethernet, every other ESP32 gets Wi‑Fi. There is nothing to edit first, and no passwords live in the code.
 
-1. Open `firmware/PowerZoneControl/PowerZoneControl.ino` in Arduino IDE.
-2. Select your board (FireBeetle 2 ESP32-E or ESP32 Dev Module) and port, then upload. There is nothing to edit first: no passwords live in the code.
+## Setup: M5Stack Unit PoE‑P4 (Ethernet)
+
+1. In Arduino IDE, install the **M5Stack** board package (M5Stack's guide: *Unit PoE‑P4 → Arduino → quick start*) and select the board **M5UnitPoEP4**. Espressif's own **esp32** package with **ESP32P4 Dev Module** also works, since the sketch sets the Ethernet pins itself.
+2. Open `firmware/PowerZoneControl/PowerZoneControl.ino`, connect the board by USB‑C (the firmware download port) and upload. If the upload doesn't start, put the board into download mode as M5Stack's guide describes.
+3. Plug it into a PoE switch port (or a normal port plus USB‑C power). It gets an address from the router by DHCP.
+4. Open `http://zonecontrol.local/`, or the address your router lists for **zonecontrol**. The page searches for the amplifier; if it's not found, enter its IP in Settings (⚙).
+
+### Ethernet details
+
+- **Fixed IP:** Settings → Advanced options → **Controller network** → **Fixed IP**, fill in the address, subnet mask and gateway, then hold **Apply and restart**. The controller restarts and the page follows it to the new address. Pick an address outside the router's DHCP range. A DHCP reservation on the router works too, and keeps the board on Automatic.
+- **Locked out** (for example after a typing mistake in the fixed IP): hold the button on the board for 5 seconds. It goes back to Automatic (DHCP) and restarts.
+- **RGB LED:** off = online; slow red blink = no network cable; fast blue blink = cable in, waiting for an address; solid red = the Ethernet hardware didn't start (check the board selected when uploading).
+- The Serial Monitor (115200 baud) shows the controller's address once it's online.
+- If your board package already defines the Ethernet pins (`ETH_PHY_*`) for the board, the sketch uses those; otherwise it uses the Unit PoE‑P4's wiring (IP101 chip at address 1, MDC 31, MDIO 52, reset 51, clock in on GPIO 50).
+
+## Setup: Wi‑Fi ESP32 boards
+
+1. Install Espressif's **esp32** board package. Open `firmware/PowerZoneControl/PowerZoneControl.ino` in Arduino IDE.
+2. Select your board (FireBeetle 2 ESP32-E or ESP32 Dev Module) and port, then upload.
 3. On a phone, join the Wi‑Fi hotspot **ZoneControl-XXXX**. A setup page pops up (if it doesn't, browse to `http://192.168.4.1`).
 4. Pick your staff network, enter its password and tap **Connect**. The page shows the controller's new address.
 5. Rejoin your usual network and open `http://zonecontrol.local/` or that address. The page searches for the amplifier; if it's not found, enter its IP in Settings (⚙).
@@ -80,9 +99,9 @@ Changes made anywhere else (the amp's own web UI, a wall controller, another tab
 
 The page is at `http://zonecontrol.local/` by default. To change the name (for example, one per venue when you have several controllers), go to Settings → Advanced options → **Web address**, enter a new name and press Save. The name can use letters, digits and hyphens. The controller first checks that no other device on the network already uses that name; if one does, it keeps the old name and the page says so. Otherwise it switches, and the page moves to the new address by itself. The old address stops working, so update any home-screen icons and bookmarks. The controller's IP address keeps working whatever the name is.
 
-`.local` names need a device that supports them (Apple devices, Windows 10 and later, and most recent Android phones and tablets). If the device you're using can't reach the new name, the page stays where it is and shows the controller's IP address instead. Your router may keep showing the old name until the controller next reconnects to Wi‑Fi.
+`.local` names need a device that supports them (Apple devices, Windows 10 and later, and most recent Android phones and tablets). If the device you're using can't reach the new name, the page stays where it is and shows the controller's IP address instead. Your router may keep showing the old name until the controller next renews its address.
 
-Give the ESP32 a fixed address (a DHCP reservation on the router is fine). Give the amplifier a **static IP set on the amplifier itself**: see below.
+Give the controller a fixed address (a DHCP reservation on the router is fine, or on the PoE‑P4 a fixed IP in Settings). Give the amplifier a **static IP set on the amplifier itself**: see below.
 
 ### The amp's IP address
 
@@ -121,6 +140,7 @@ Stored on the ESP32, so every tablet shares them:
 - **Amplifier IP**: leave blank to use the first amplifier found automatically
 - **Screen title**
 - **Web address** (the controller's `.local` name)
+- **Controller network** (PoE‑P4 only): Automatic (DHCP) or a fixed IP
 - **Per zone**: show/hide, and a **maximum volume** cap
 - **Per input**: show/hide (the noise generator is hidden by default)
 

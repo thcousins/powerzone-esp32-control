@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8 (2026-12-11)
+
+Update the firmware and the page together.
+
+- **M5Stack Unit PoE‑P4 support (wired Ethernet).** The same sketch now builds for ESP32‑P4 boards, which have no Wi‑Fi. Selecting the board in Arduino IDE picks the network code: Ethernet for the P4, Wi‑Fi for other ESP32s. The Wi‑Fi build works exactly as before.
+- On the PoE‑P4, Settings → Advanced options → **Controller network** shows the cable status, speed and address, and switches between Automatic (DHCP) and a **fixed IP**. Applying restarts the controller and the page follows it to the new address.
+- Holding the PoE‑P4's button for 5 seconds goes back to DHCP. Its RGB LED shows the network status.
+
 ## 1.7 (2026-12-05)
 
 Update the firmware and the page together.

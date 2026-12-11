@@ -4,9 +4,12 @@
   Serves a simple staff control page for Blaze / Sonance PowerZone Connect
   amplifiers from an ESP32. The page in the browser talks directly to the
   amplifier's WebSocket API; the ESP32 hosts the page, stores shared settings,
-  finds amplifiers on the network with mDNS, and handles its own Wi-Fi setup.
+  and finds amplifiers on the network with mDNS.
 
-  Wi-Fi setup
+  One sketch, two kinds of board. The board you select in Arduino IDE decides
+  which network code is built:
+
+  Wi-Fi boards (ESP32, e.g. DFRobot FireBeetle 2 ESP32-E or "ESP32 Dev Module")
     On first power-up (no network saved yet) the ESP32 opens an open hotspot
     called "ZoneControl-XXXX". Join it from a phone: a setup page pops up
     where you pick the network and enter its password. The password is stored
@@ -16,19 +19,40 @@
     use an outage to take the controller over.
     To choose a different network later: Settings -> "Change Wi-Fi network"
     on the control page, or hold the BOOT button for 5 seconds.
+    Status LED: slow blink = setup hotspot open, fast blink = connecting or
+                waiting for the saved network, off = connected.
 
-  Status LED: slow blink = setup hotspot open, fast blink = connecting or
-              waiting for the saved network, off = connected.
+  Ethernet boards (M5Stack Unit PoE-P4, ESP32-P4, no Wi-Fi)
+    Plug in the network cable (PoE powers it too). It gets an address from the
+    router (DHCP) and the page is at http://zonecontrol.local/. A fixed IP can
+    be set in Settings -> Advanced options -> Controller network.
+    Hold the board's button for 5 seconds to go back to DHCP (if a wrong fixed
+    IP has locked you out).
+    RGB LED: red blink = no cable, blue blink = cable in, waiting for an
+             address, off = online, solid red = Ethernet hardware not found.
 
-  Board:     DFRobot FireBeetle 2 ESP32-E (any ESP32 works; "ESP32 Dev Module" is fine)
   Libraries: ESP Async WebServer + Async TCP (both by ESP32Async)
 
   The pages live in web/index.html and web/wifi.html; page.h is generated from
   them by tools/build_page.py - edit the HTML files, not page.h.
 */
 
-#include <WiFi.h>
-#include <DNSServer.h>
+// ESP32-P4 boards have no Wi-Fi of their own, so they use Ethernet. To force a
+// choice, define USE_ETHERNET as 1 or 0 here.
+#ifndef USE_ETHERNET
+  #if defined(CONFIG_IDF_TARGET_ESP32P4)
+    #define USE_ETHERNET 1
+  #else
+    #define USE_ETHERNET 0
+  #endif
+#endif
+
+#if USE_ETHERNET
+  #include <ETH.h>
+#else
+  #include <WiFi.h>
+  #include <DNSServer.h>
+#endif
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <AsyncTCP.h>
@@ -41,6 +65,24 @@
 
 // ---------- options ----------
 #define DEVICE_HOSTNAME "zonecontrol"   // default name: page at http://zonecontrol.local (changeable in Settings)
+
+#if USE_ETHERNET
+// M5Stack Unit PoE-P4: IP101GRI Ethernet chip, wired like Espressif's ESP32-P4 Function EV board.
+// Arduino drives the IP101 with its TLK110 driver (the same chip family). A board package that
+// already defines these for its board wins.
+#ifndef ETH_PHY_MDC
+  #define ETH_PHY_TYPE  ETH_PHY_TLK110
+  #define ETH_PHY_ADDR  1
+  #define ETH_PHY_MDC   31
+  #define ETH_PHY_MDIO  52
+  #define ETH_PHY_POWER 51            // the chip's reset pin
+  #define ETH_CLK_MODE  EMAC_CLK_EXT_IN   // 50 MHz reference clock from the Ethernet chip, on GPIO 50
+#endif
+#define LED_R_PIN      17               // RGB LED (common anode: LOW = on); -1 to disable
+#define LED_G_PIN      15
+#define LED_B_PIN      16
+#define RESET_PIN      45               // user button; hold 5 s to go back to DHCP
+#else
 #define AP_PREFIX       "ZoneControl-"  // setup hotspot name, followed by 4 hex digits
 #define AP_PASSWORD     ""              // "" = open hotspot; or 8+ characters
 #define LED_PIN         2               // FireBeetle 2 ESP32-E onboard LED; -1 to disable
@@ -52,10 +94,10 @@ const unsigned long RETRY_QUIET_MS     = 10000;   // ...and this often when it i
 const unsigned long LOST_RETRY_MS      = 60000;   // after this long without Wi-Fi, restart the connection ourselves
 const unsigned long AP_LINGER_MS       = 30000;   // keep the hotspot this long after connecting (if no one is on it)
 const unsigned long AP_MAX_LINGER_MS   = 300000;  // ...and never longer than this
+#endif
 
 AsyncWebServer server(80);
-DNSServer dns;
-Preferences prefs, wifiPrefs;
+Preferences prefs;
 SemaphoreHandle_t stateLock;
 
 // ---------- page settings (shared by every screen) ----------
@@ -69,33 +111,9 @@ String devicesJson = "[]";    // last mDNS search result
 volatile bool scanRequested = false;
 volatile bool scanning = false;
 
-// ---------- Wi-Fi state ----------
-enum NetState { NET_IDLE, NET_CONNECTING, NET_ONLINE };
-NetState net = NET_IDLE;
-bool apOn = false;
-String apName;
-String savedSsid, savedPass;           // stored in NVS, only after a successful connection
-String trySsid, tryPass;               // the current attempt
-bool tryIsNew = false;                 // attempt came from the setup page (save on success)
-unsigned long tryStart = 0, lastRetry = 0, onlineSince = 0, offlineSince = 0, apSince = 0;
-volatile uint8_t lastReason = 0;
-volatile int discCount = 0;
-
 // set by web handlers, acted on in loop()
-volatile bool pendingTry = false;
-String pendingSsid, pendingPass;
-volatile bool forgetRequested = false;
+volatile bool forgetRequested = false;   // Wi-Fi: forget the network; Ethernet: apply new network settings
 unsigned long forgetAt = 0;
-
-// what the setup page shows
-String portalState = "idle";           // idle | connecting | connected | failed
-String portalSsid, portalMsg;
-
-// Wi-Fi network list for the setup page
-volatile bool wifiScanRequested = false;
-bool wifiScanning = false;
-unsigned long wifiScanStart = 0;
-String wifiListJson = "[]";
 
 // ---------- helpers ----------
 static String jsonEscape(const String& s) {
@@ -132,20 +150,6 @@ static bool validLabel(const String& s) {
 static void lock()   { xSemaphoreTake(stateLock, portMAX_DELAY); }
 static void unlock() { xSemaphoreGive(stateLock); }
 
-static const char* reasonText(uint8_t r) {
-  switch (r) {
-    case 2: case 15: case 202: case 204: return "Wrong password, or the network refused the connection.";
-    case 201: case 210: case 211: return "Network not found. Is it in range, and is it a 2.4 GHz network?";
-    case 212: return "Signal too weak.";
-    default: return "Couldn't connect.";
-  }
-}
-
-// Requests that arrive on the setup hotspot get the setup page; everything else gets the control page.
-static bool onHotspot(AsyncWebServerRequest* r) {
-  return apOn && r->client() && r->client()->localIP() == WiFi.softAPIP();
-}
-
 // Every POST must carry this header. A browser won't add a custom header to a
 // request from another site without asking first (a CORS preflight), and this
 // server never says yes, so other web pages can't change the settings.
@@ -177,7 +181,6 @@ static void doAmpScan() {
   Serial.printf("Amplifier search: found %d\n", n > 0 ? n : 0);
 }
 
-// ---------- Wi-Fi ----------
 static void startMdns() {
   lock();
   String h = hostName;
@@ -185,6 +188,265 @@ static void startMdns() {
   MDNS.end();
   if (MDNS.begin(h.c_str())) MDNS.addService("http", "tcp", 80);
   else Serial.println("mDNS failed to start");
+}
+
+static void checkResetButton(void (*onHold)()) {
+  static unsigned long pressedAt = 0;
+  if (digitalRead(RESET_PIN) == LOW) {
+    if (!pressedAt) pressedAt = millis();
+    else if (millis() - pressedAt > 5000) onHold();
+  } else {
+    pressedAt = 0;
+  }
+}
+
+#if USE_ETHERNET
+// =====================================================================
+//  Ethernet (ESP32-P4 boards such as the M5Stack Unit PoE-P4)
+// =====================================================================
+Preferences netPrefs;
+bool ethOk = false;                 // the Ethernet hardware started
+bool ethOnline = false;             // cable in and an address assigned
+unsigned long ethSince = 0;
+char ethHost[64] = DEVICE_HOSTNAME; // read by the network event task
+// Saved settings: mode "dhcp" or "static"; the rest only for "static".
+String netMode = "dhcp", netIp, netMask, netGw, netDns;
+
+static bool netUp() { return ethOnline; }
+static bool netDown() { return !ethOnline; }
+static IPAddress netIP() { return ETH.localIP(); }
+static bool onHotspot(AsyncWebServerRequest*) { return false; }
+
+static void netSetHostname(const String& h) {
+  lock();
+  strlcpy(ethHost, h.c_str(), sizeof ethHost);
+  unlock();
+  ETH.setHostname(h.c_str());   // the router sees the new name at the next DHCP request
+}
+
+static void onNetEvent(arduino_event_id_t event) {
+  switch (event) {
+    case ARDUINO_EVENT_ETH_START: {
+      // The hostname must be set after the interface starts, but before DHCP.
+      char h[64];
+      lock(); strlcpy(h, ethHost, sizeof h); unlock();
+      ETH.setHostname(h);
+      break;
+    }
+    case ARDUINO_EVENT_ETH_CONNECTED:    Serial.println("Ethernet cable connected"); break;
+    case ARDUINO_EVENT_ETH_DISCONNECTED: Serial.println("Ethernet cable disconnected"); break;
+    default: break;
+  }
+}
+
+// A subnet mask must be ones followed by zeros (255.255.255.0, not 255.0.255.0).
+static bool validMask(const IPAddress& m) {
+  uint32_t v = ((uint32_t)m[0] << 24) | ((uint32_t)m[1] << 16) | ((uint32_t)m[2] << 8) | m[3];
+  return v != 0 && ((~v + 1) & ~v) == 0;
+}
+
+static uint32_t ipNum(const IPAddress& a) {
+  return ((uint32_t)a[0] << 24) | ((uint32_t)a[1] << 16) | ((uint32_t)a[2] << 8) | a[3];
+}
+
+static bool beginEthernet() {
+  if (ETH.begin(ETH_PHY_TYPE, ETH_PHY_ADDR, ETH_PHY_MDC, ETH_PHY_MDIO, ETH_PHY_POWER, ETH_CLK_MODE)) return true;
+#ifdef ETH_PHY_ADDR_AUTO
+  // Some boards strap the Ethernet chip to a different address: let the driver look for it.
+  Serial.println("Ethernet chip not found at its usual address; searching...");
+  ETH.end();
+  delay(100);
+  if (ETH.begin(ETH_PHY_TYPE, ETH_PHY_ADDR_AUTO, ETH_PHY_MDC, ETH_PHY_MDIO, ETH_PHY_POWER, ETH_CLK_MODE)) return true;
+#endif
+  return false;
+}
+
+static void netSetup() {
+  netPrefs.begin("eth", false);
+  netMode = netPrefs.getString("mode", "dhcp");
+  netIp   = netPrefs.getString("ip", "");
+  netMask = netPrefs.getString("mask", "");
+  netGw   = netPrefs.getString("gw", "");
+  netDns  = netPrefs.getString("dns", "");
+  strlcpy(ethHost, hostName.c_str(), sizeof ethHost);
+
+  Network.onEvent(onNetEvent);
+  ethOk = beginEthernet();
+  if (!ethOk) {
+    Serial.println("Ethernet hardware not found. Check the board selection and the ETH_PHY_* settings.");
+    return;
+  }
+  if (netMode == "static") {
+    IPAddress ip, mask, gw, dns;
+    if (ip.fromString(netIp) && mask.fromString(netMask) && gw.fromString(netGw)) {
+      if (!dns.fromString(netDns)) dns = gw;
+      ETH.config(ip, gw, mask, dns);
+      Serial.printf("Fixed IP %s\n", netIp.c_str());
+    } else {
+      Serial.println("Saved fixed IP settings are incomplete; using DHCP");
+    }
+  }
+  Serial.println("Waiting for the network cable and an address...");
+}
+
+static void netLoop() {
+  if (!ethOk) return;
+  bool up = ETH.linkUp() && ETH.hasIP() && ETH.localIP() != IPAddress();
+  if (up && !ethOnline) {
+    ethOnline = true;
+    ethSince = millis();
+    lock(); scanning = true; unlock();
+    scanRequested = true;
+    startMdns();
+    lock();
+    String h = hostName;
+    unlock();
+    Serial.printf("Online (%u Mbit/s). Open http://%s/ or http://%s.local/\n",
+                  ETH.linkSpeed(), ETH.localIP().toString().c_str(), h.c_str());
+  } else if (!up && ethOnline) {
+    ethOnline = false;
+    Serial.println("Network lost; waiting for it to come back...");
+  }
+}
+
+static String netJson() {
+  String j = "\"eth\":{\"ok\":";
+  j += ethOk ? "true" : "false";
+  j += ",\"link\":";
+  j += (ethOk && ETH.linkUp()) ? "true" : "false";
+  j += ",\"speed\":";
+  j += String(ethOk && ETH.linkUp() ? ETH.linkSpeed() : 0);
+  j += ",\"full\":";
+  j += (ethOk && ETH.linkUp() && ETH.fullDuplex()) ? "true" : "false";
+  j += ",\"ip\":\"" + (ethOnline ? ETH.localIP().toString() : String("")) + "\"";
+  j += ",\"curMask\":\"" + (ethOnline ? ETH.subnetMask().toString() : String("")) + "\"";
+  j += ",\"curGw\":\"" + (ethOnline ? ETH.gatewayIP().toString() : String("")) + "\"";
+  j += ",\"curDns\":\"" + (ethOnline ? ETH.dnsIP(0).toString() : String("")) + "\"";
+  j += ",\"mac\":\"" + ETH.macAddress() + "\"";
+  lock();
+  j += ",\"mode\":\"" + netMode + "\",\"sip\":\"" + netIp + "\",\"mask\":\"" + netMask +
+       "\",\"gw\":\"" + netGw + "\",\"dns\":\"" + netDns + "\"}";
+  unlock();
+  return j;
+}
+
+// Settings -> Controller network. Saved, then applied by a restart (after the reply has gone out).
+static void handleNetSave(AsyncWebServerRequest* req) {
+  if (rejectForeign(req)) return;
+  auto p = [req](const char* k) { return req->hasParam(k, true) ? req->getParam(k, true)->value() : String(""); };
+  String mode = p("mode"), ip = p("ip"), mask = p("mask"), gw = p("gw"), dns = p("dns");
+  ip.trim(); mask.trim(); gw.trim(); dns.trim();
+  if (mode != "dhcp" && mode != "static") { req->send(400, "text/plain", "Invalid mode"); return; }
+  if (mode == "static") {
+    if ((ip + mask + gw + dns).indexOf(':') >= 0) { req->send(400, "text/plain", "Use IPv4 addresses (like 192.168.1.20)."); return; }
+    IPAddress a, m, g, d;
+    if (!a.fromString(ip) || a == IPAddress()) { req->send(400, "text/plain", "Check the IP address."); return; }
+    if (!m.fromString(mask) || !validMask(m)) { req->send(400, "text/plain", "Check the subnet mask (for example 255.255.255.0)."); return; }
+    if (!g.fromString(gw)) { req->send(400, "text/plain", "Check the gateway (usually the router's address)."); return; }
+    if (dns.length() && !d.fromString(dns)) { req->send(400, "text/plain", "Check the DNS server address, or leave it blank."); return; }
+    uint32_t mn = ipNum(m), an = ipNum(a);
+    if ((an & mn) != (ipNum(g) & mn)) { req->send(400, "text/plain", "The gateway must be on the same subnet as the IP address."); return; }
+    if ((an & ~mn) == 0 || (an & ~mn) == ~mn) { req->send(400, "text/plain", "That IP address can't be used by a device on this subnet."); return; }
+    if (a == g) { req->send(400, "text/plain", "The IP address can't be the same as the gateway."); return; }
+  } else {
+    ip = mask = gw = dns = "";
+  }
+  lock();
+  netMode = mode; netIp = ip; netMask = mask; netGw = gw; netDns = dns;
+  netPrefs.putString("mode", mode);
+  netPrefs.putString("ip", ip);
+  netPrefs.putString("mask", mask);
+  netPrefs.putString("gw", gw);
+  netPrefs.putString("dns", dns);
+  unlock();
+  Serial.printf("Network settings saved (%s); restarting\n", mode.c_str());
+  forgetRequested = true;
+  forgetAt = millis() + 800;   // let the reply get out first
+  req->send(200, "application/json", "{\"ok\":true}");
+}
+
+static void resetNetwork() {
+  Serial.println("Back to DHCP; restarting");
+  netPrefs.clear();
+  delay(300);
+  ESP.restart();
+}
+
+static void netRoutes() {
+  server.on("/api/net", HTTP_POST, handleNetSave);
+}
+
+static void ledInit() {
+  const int pins[] = {LED_R_PIN, LED_G_PIN, LED_B_PIN};
+  for (int p : pins) if (p >= 0) { pinMode(p, OUTPUT); digitalWrite(p, HIGH); }
+}
+
+static void setLed(bool r, bool g, bool b) {
+  if (LED_R_PIN >= 0) digitalWrite(LED_R_PIN, r ? LOW : HIGH);
+  if (LED_G_PIN >= 0) digitalWrite(LED_G_PIN, g ? LOW : HIGH);
+  if (LED_B_PIN >= 0) digitalWrite(LED_B_PIN, b ? LOW : HIGH);
+}
+
+static void updateLed() {
+  if (!ethOk) { setLed(true, false, false); return; }        // solid red: no Ethernet hardware
+  if (ethOnline) { setLed(false, false, false); return; }    // off: online
+  if (!ETH.linkUp()) setLed((millis() / 1000) % 2, false, false);   // slow red: no cable
+  else setLed(false, false, (millis() / 150) % 2);                  // fast blue: waiting for an address
+}
+
+static void netAfterLoop() {
+  checkResetButton(resetNetwork);
+  if (forgetRequested && (long)(millis() - forgetAt) > 0) { delay(100); ESP.restart(); }
+}
+
+#else
+// =====================================================================
+//  Wi-Fi (ESP32 boards)
+// =====================================================================
+DNSServer dns;
+Preferences wifiPrefs;
+
+enum NetState { NET_IDLE, NET_CONNECTING, NET_ONLINE };
+NetState net = NET_IDLE;
+bool apOn = false;
+String apName;
+String savedSsid, savedPass;           // stored in NVS, only after a successful connection
+String trySsid, tryPass;               // the current attempt
+bool tryIsNew = false;                 // attempt came from the setup page (save on success)
+unsigned long tryStart = 0, lastRetry = 0, onlineSince = 0, offlineSince = 0, apSince = 0;
+volatile uint8_t lastReason = 0;
+volatile int discCount = 0;
+
+volatile bool pendingTry = false;
+String pendingSsid, pendingPass;
+
+// what the setup page shows
+String portalState = "idle";           // idle | connecting | connected | failed
+String portalSsid, portalMsg;
+
+// Wi-Fi network list for the setup page
+volatile bool wifiScanRequested = false;
+bool wifiScanning = false;
+unsigned long wifiScanStart = 0;
+String wifiListJson = "[]";
+
+static bool netUp() { return net == NET_ONLINE && WiFi.status() == WL_CONNECTED; }
+static bool netDown() { return net != NET_ONLINE; }   // a brief drop while online keeps a search waiting
+static IPAddress netIP() { return WiFi.localIP(); }
+static void netSetHostname(const String& h) { WiFi.setHostname(h.c_str()); }   // the router sees it at the next DHCP request
+
+static const char* reasonText(uint8_t r) {
+  switch (r) {
+    case 2: case 15: case 202: case 204: return "Wrong password, or the network refused the connection.";
+    case 201: case 210: case 211: return "Network not found. Is it in range, and is it a 2.4 GHz network?";
+    case 212: return "Signal too weak.";
+    default: return "Couldn't connect.";
+  }
+}
+
+// Requests that arrive on the setup hotspot get the setup page; everything else gets the control page.
+static bool onHotspot(AsyncWebServerRequest* r) {
+  return apOn && r->client() && r->client()->localIP() == WiFi.softAPIP();
 }
 
 static void startAP() {
@@ -321,123 +583,22 @@ static void runWifiScan() {
   unlock();
 }
 
+static void ledInit() {
+  if (LED_PIN >= 0) pinMode(LED_PIN, OUTPUT);
+}
+
 static void updateLed() {
   if (LED_PIN < 0) return;
   bool on;
-  if (net == NET_ONLINE && WiFi.status() == WL_CONNECTED) on = false;
+  if (netUp()) on = false;
   else if (net == NET_CONNECTING || !apOn) on = (millis() / 150) % 2;
   else on = (millis() / 1000) % 2;
   digitalWrite(LED_PIN, on ? HIGH : LOW);
 }
 
-static void checkResetButton() {
-  static unsigned long pressedAt = 0;
-  if (digitalRead(RESET_PIN) == LOW) {
-    if (!pressedAt) pressedAt = millis();
-    else if (millis() - pressedAt > 5000) forgetWifi();
-  } else {
-    pressedAt = 0;
-  }
-}
-
-// ---------- web handlers: control page ----------
-static void sendPage(AsyncWebServerRequest* req, const char* html) {
-  // The ETag changes whenever the page does, so a browser that already has it
-  // gets a tiny "304 Not Modified" instead of the whole page again.
-  const String etag = String("\"") + PAGE_ETAG + (html == WIFI_HTML ? "-w\"" : "-i\"");
-  auto inm = req->getHeader("If-None-Match");
-  if (inm && inm->value() == etag) {
-    AsyncWebServerResponse* res = req->beginResponse(304);
-    res->addHeader("ETag", etag);
-    res->addHeader("Cache-Control", "no-cache");
-    req->send(res);
-    return;
-  }
-  // Sent in pieces with a "filler" callback: this works with both the current
-  // ESP32Async library and older ESPAsyncWebServer versions.
-  const size_t total = strlen(html);
-  AsyncWebServerResponse* res = req->beginResponse(String("text/html"), total,
-      [html, total](uint8_t* buf, size_t maxLen, size_t index) -> size_t {
-        if (index >= total) return 0;
-        size_t n = total - index;
-        if (n > maxLen) n = maxLen;
-        memcpy(buf, html + index, n);
-        return n;
-      });
-  res->addHeader("Cache-Control", "no-cache");
-  res->addHeader("ETag", etag);
-  req->send(res);
-}
-
-static void handleRoot(AsyncWebServerRequest* req) {
-  sendPage(req, onHotspot(req) ? WIFI_HTML : INDEX_HTML);
-}
-
-static void handleGetConfig(AsyncWebServerRequest* req) {
-  String wifi = "{\"ssid\":\"" + jsonEscape(WiFi.SSID()) + "\",\"rssi\":" + String(WiFi.RSSI()) +
-                ",\"ip\":\"" + WiFi.localIP().toString() + "\",\"ap\":\"" + jsonEscape(apName) + "\"}";
-  lock();
-  String j = "{\"ampIp\":\"";
-  j += jsonEscape(ampIp);
-  j += "\",\"scanning\":";
-  j += scanning ? "true" : "false";
-  j += ",\"devices\":";
-  j += devicesJson;
-  // Sent as a string the page parses itself, so a damaged value can't break the whole reply.
-  j += ",\"ui\":\"";
-  j += jsonEscape(uiJson);
-  j += "\"";
-  j += ",\"host\":\"";
-  j += hostName;   // validLabel: nothing to escape
-  j += "\",\"hostTaken\":\"";
-  j += takenHost;
-  j += "\"";
-  j += ",\"fw\":\"" APP_VERSION "\"";
-  j += ",\"wifi\":";
-  j += wifi;
-  j += "}";
-  unlock();
-  AsyncWebServerResponse* res = req->beginResponse(200, "application/json", j);
-  res->addHeader("Cache-Control", "no-store");
-  req->send(res);
-}
-
-static void handlePostConfig(AsyncWebServerRequest* req) {
-  if (rejectForeign(req)) return;
-  String ip = req->hasParam("ampIp", true) ? req->getParam("ampIp", true)->value() : ampIp;
-  String ui = req->hasParam("ui", true) ? req->getParam("ui", true)->value() : uiJson;
-  lock();
-  String curHost = hostName;   // loop() writes it
-  unlock();
-  String host = req->hasParam("host", true) ? req->getParam("host", true)->value() : curHost;
-  ip.trim();
-  ui.trim();
-  host.trim();
-  host.toLowerCase();
-  if (!validLabel(host)) { req->send(400, "text/plain", "Invalid web address: use letters, digits and hyphens"); return; }
-  if (ip.length() && !validHost(ip)) { req->send(400, "text/plain", "Invalid amplifier address"); return; }
-  if (!ui.startsWith("{") || !ui.endsWith("}") || ui.length() > 3500) { req->send(400, "text/plain", "Invalid settings"); return; }
-
-  lock();
-  ampIp = ip;
-  uiJson = ui;
-  prefs.putString("ip", ampIp);
-  prefs.putString("ui", uiJson);
-  if (host != curHost) {
-    pendingHost = host;
-    takenHost = "";
-    mdnsRestart = true;   // checked and applied from loop(): an mDNS query blocks, which the web server's task mustn't
-  }
-  unlock();
-  Serial.printf("Settings saved. Amplifier: %s\n", ampIp.length() ? ampIp.c_str() : "(automatic)");
-  req->send(200, "application/json", "{\"ok\":true}");
-}
-
-static void handleAmpScan(AsyncWebServerRequest* req) {
-  if (rejectForeign(req)) return;
-  scanning = true;
-  scanRequested = true;
-  req->send(202, "application/json", "{\"ok\":true}");
+static String netJson() {
+  return "\"wifi\":{\"ssid\":\"" + jsonEscape(WiFi.SSID()) + "\",\"rssi\":" + String(WiFi.RSSI()) +
+         ",\"ip\":\"" + WiFi.localIP().toString() + "\",\"ap\":\"" + jsonEscape(apName) + "\"}";
 }
 
 static void handleForget(AsyncWebServerRequest* req) {
@@ -493,23 +654,14 @@ static void handleWifiStatus(AsyncWebServerRequest* req) {
   req->send(res);
 }
 
-// ---------- setup / loop ----------
-void setup() {
-  Serial.begin(115200);
-  delay(200);
-  Serial.printf("\nPowerZone Zone Control v%s\n", APP_VERSION);
+static void netRoutes() {
+  server.on("/api/wifi/forget", HTTP_POST, handleForget);
+  server.on("/wifi/scan", HTTP_GET, handleWifiScan);
+  server.on("/wifi/save", HTTP_POST, handleWifiSave);
+  server.on("/wifi/status", HTTP_GET, handleWifiStatus);
+}
 
-  if (LED_PIN >= 0) pinMode(LED_PIN, OUTPUT);
-  pinMode(RESET_PIN, INPUT_PULLUP);
-
-  stateLock = xSemaphoreCreateMutex();
-  prefs.begin("pzc", false);
-  ampIp = prefs.getString("ip", "");
-  uiJson = prefs.getString("ui", "{}");
-  if (!uiJson.startsWith("{")) uiJson = "{}";
-  hostName = prefs.getString("host", DEVICE_HOSTNAME);
-  if (!validLabel(hostName)) hostName = DEVICE_HOSTNAME;
-
+static void netSetup() {
   wifiPrefs.begin("wifi", false);
   savedSsid = wifiPrefs.getString("ssid", "");
   savedPass = wifiPrefs.getString("pass", "");
@@ -531,40 +683,14 @@ void setup() {
       discCount = discCount + 1;
     }
   });
+}
 
-  server.on("/", HTTP_GET, handleRoot);
-  server.on("/api/config", HTTP_GET, handleGetConfig);
-  server.on("/api/config", HTTP_POST, handlePostConfig);
-  server.on("/api/scan", HTTP_POST, handleAmpScan);
-  server.on("/api/wifi/forget", HTTP_POST, handleForget);
-  server.on("/wifi/scan", HTTP_GET, handleWifiScan);
-  server.on("/wifi/save", HTTP_POST, handleWifiSave);
-  server.on("/wifi/status", HTTP_GET, handleWifiStatus);
-  // Lets "Add to Home Screen" open the page full-screen in landscape
-  server.on("/manifest.json", HTTP_GET, [](AsyncWebServerRequest* r) {
-    r->send(200, "application/manifest+json",
-            "{\"name\":\"Zone Control\",\"short_name\":\"Zones\",\"start_url\":\"/\","
-            "\"display\":\"fullscreen\",\"orientation\":\"landscape\","
-            "\"background_color\":\"#111315\",\"theme_color\":\"#111315\"}");
-  });
-  server.on("/favicon.ico", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(204); });
-  // Phones probe addresses like /generate_204 or /hotspot-detect.html to detect a
-  // captive portal; redirecting them to the setup page makes it pop up by itself.
-  server.onNotFound([](AsyncWebServerRequest* r) {
-    if (onHotspot(r)) {
-      String url = "http://" + WiFi.softAPIP().toString() + "/";
-      r->redirect(url.c_str());
-    } else {
-      r->redirect("/");
-    }
-  });
-  server.begin();
-
+static void netStart() {   // after the web server is up
   if (savedSsid.length()) beginAttempt(savedSsid, savedPass, false);
   else { Serial.println("No Wi-Fi network saved yet"); startAP(); }
 }
 
-void loop() {
+static void netLoop() {
   if (apOn) dns.processNextRequest();
 
   if (pendingTry) {
@@ -573,26 +699,6 @@ void loop() {
     String s = pendingSsid, p = pendingPass;
     unlock();
     beginAttempt(s, p, true);
-  }
-
-  if (mdnsRestart) {
-    mdnsRestart = false;
-    lock();
-    String h = pendingHost;
-    unlock();
-    // Refuse a name another device already answers to (the page shows why).
-    IPAddress other = net == NET_ONLINE ? MDNS.queryHost(h.c_str(), 2000) : IPAddress();
-    bool taken = !(other == IPAddress()) && !(other == WiFi.localIP());
-    lock();
-    if (taken) takenHost = h;
-    else { hostName = h; prefs.putString("host", h); }
-    unlock();
-    if (taken) Serial.printf("%s.local is already used by %s\n", h.c_str(), other.toString().c_str());
-    else {
-      WiFi.setHostname(h.c_str());   // the router sees the new name at the next DHCP request
-      if (net == NET_ONLINE) startMdns();
-      Serial.printf("Web address is now http://%s.local/\n", h.c_str());
-    }
   }
 
   switch (net) {
@@ -621,18 +727,197 @@ void loop() {
         beginAttempt(savedSsid, savedPass, false);
       break;
   }
+}
 
-  if (net == NET_ONLINE && scanRequested && WiFi.status() == WL_CONNECTED) {
+static void netAfterLoop() {
+  runWifiScan();
+  checkResetButton(forgetWifi);
+  if (forgetRequested && (long)(millis() - forgetAt) > 0) forgetWifi();
+}
+#endif
+
+// ---------- web handlers: control page ----------
+static void sendPage(AsyncWebServerRequest* req, const char* html) {
+  // The ETag changes whenever the page does, so a browser that already has it
+  // gets a tiny "304 Not Modified" instead of the whole page again.
+  const String etag = String("\"") + PAGE_ETAG + (html == WIFI_HTML ? "-w\"" : "-i\"");
+  auto inm = req->getHeader("If-None-Match");
+  if (inm && inm->value() == etag) {
+    AsyncWebServerResponse* res = req->beginResponse(304);
+    res->addHeader("ETag", etag);
+    res->addHeader("Cache-Control", "no-cache");
+    req->send(res);
+    return;
+  }
+  // Sent in pieces with a "filler" callback: this works with both the current
+  // ESP32Async library and older ESPAsyncWebServer versions.
+  const size_t total = strlen(html);
+  AsyncWebServerResponse* res = req->beginResponse(String("text/html"), total,
+      [html, total](uint8_t* buf, size_t maxLen, size_t index) -> size_t {
+        if (index >= total) return 0;
+        size_t n = total - index;
+        if (n > maxLen) n = maxLen;
+        memcpy(buf, html + index, n);
+        return n;
+      });
+  res->addHeader("Cache-Control", "no-cache");
+  res->addHeader("ETag", etag);
+  req->send(res);
+}
+
+static void handleRoot(AsyncWebServerRequest* req) {
+  sendPage(req, onHotspot(req) ? WIFI_HTML : INDEX_HTML);
+}
+
+static void handleGetConfig(AsyncWebServerRequest* req) {
+  String netPart = netJson();
+  lock();
+  String j = "{\"ampIp\":\"";
+  j += jsonEscape(ampIp);
+  j += "\",\"scanning\":";
+  j += scanning ? "true" : "false";
+  j += ",\"devices\":";
+  j += devicesJson;
+  // Sent as a string the page parses itself, so a damaged value can't break the whole reply.
+  j += ",\"ui\":\"";
+  j += jsonEscape(uiJson);
+  j += "\"";
+  j += ",\"host\":\"";
+  j += hostName;   // validLabel: nothing to escape
+  j += "\",\"hostTaken\":\"";
+  j += takenHost;
+  j += "\"";
+  j += ",\"fw\":\"" APP_VERSION "\"";
+  j += ",";
+  j += netPart;
+  j += "}";
+  unlock();
+  AsyncWebServerResponse* res = req->beginResponse(200, "application/json", j);
+  res->addHeader("Cache-Control", "no-store");
+  req->send(res);
+}
+
+static void handlePostConfig(AsyncWebServerRequest* req) {
+  if (rejectForeign(req)) return;
+  String ip = req->hasParam("ampIp", true) ? req->getParam("ampIp", true)->value() : ampIp;
+  String ui = req->hasParam("ui", true) ? req->getParam("ui", true)->value() : uiJson;
+  lock();
+  String curHost = hostName;   // loop() writes it
+  unlock();
+  String host = req->hasParam("host", true) ? req->getParam("host", true)->value() : curHost;
+  ip.trim();
+  ui.trim();
+  host.trim();
+  host.toLowerCase();
+  if (!validLabel(host)) { req->send(400, "text/plain", "Invalid web address: use letters, digits and hyphens"); return; }
+  if (ip.length() && !validHost(ip)) { req->send(400, "text/plain", "Invalid amplifier address"); return; }
+  if (!ui.startsWith("{") || !ui.endsWith("}") || ui.length() > 3500) { req->send(400, "text/plain", "Invalid settings"); return; }
+
+  lock();
+  ampIp = ip;
+  uiJson = ui;
+  prefs.putString("ip", ampIp);
+  prefs.putString("ui", uiJson);
+  if (host != curHost) {
+    pendingHost = host;
+    takenHost = "";
+    mdnsRestart = true;   // checked and applied from loop(): an mDNS query blocks, which the web server's task mustn't
+  }
+  unlock();
+  Serial.printf("Settings saved. Amplifier: %s\n", ampIp.length() ? ampIp.c_str() : "(automatic)");
+  req->send(200, "application/json", "{\"ok\":true}");
+}
+
+static void handleAmpScan(AsyncWebServerRequest* req) {
+  if (rejectForeign(req)) return;
+  scanning = true;
+  scanRequested = true;
+  req->send(202, "application/json", "{\"ok\":true}");
+}
+
+// ---------- setup / loop ----------
+void setup() {
+  Serial.begin(115200);
+  delay(200);
+  Serial.printf("\nPowerZone Zone Control v%s (%s)\n", APP_VERSION, USE_ETHERNET ? "Ethernet" : "Wi-Fi");
+
+  ledInit();
+  pinMode(RESET_PIN, INPUT_PULLUP);
+
+  stateLock = xSemaphoreCreateMutex();
+  prefs.begin("pzc", false);
+  ampIp = prefs.getString("ip", "");
+  uiJson = prefs.getString("ui", "{}");
+  if (!uiJson.startsWith("{")) uiJson = "{}";
+  hostName = prefs.getString("host", DEVICE_HOSTNAME);
+  if (!validLabel(hostName)) hostName = DEVICE_HOSTNAME;
+
+  netSetup();
+
+  server.on("/", HTTP_GET, handleRoot);
+  server.on("/api/config", HTTP_GET, handleGetConfig);
+  server.on("/api/config", HTTP_POST, handlePostConfig);
+  server.on("/api/scan", HTTP_POST, handleAmpScan);
+  netRoutes();
+  // Lets "Add to Home Screen" open the page full-screen in landscape
+  server.on("/manifest.json", HTTP_GET, [](AsyncWebServerRequest* r) {
+    r->send(200, "application/manifest+json",
+            "{\"name\":\"Zone Control\",\"short_name\":\"Zones\",\"start_url\":\"/\","
+            "\"display\":\"fullscreen\",\"orientation\":\"landscape\","
+            "\"background_color\":\"#111315\",\"theme_color\":\"#111315\"}");
+  });
+  server.on("/favicon.ico", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(204); });
+  server.onNotFound([](AsyncWebServerRequest* r) {
+#if !USE_ETHERNET
+    // Phones probe addresses like /generate_204 or /hotspot-detect.html to detect a
+    // captive portal; redirecting them to the setup page makes it pop up by itself.
+    if (onHotspot(r)) {
+      String url = "http://" + WiFi.softAPIP().toString() + "/";
+      r->redirect(url.c_str());
+      return;
+    }
+#endif
+    r->redirect("/");
+  });
+  server.begin();
+
+#if !USE_ETHERNET
+  netStart();
+#endif
+}
+
+void loop() {
+  netLoop();
+
+  if (mdnsRestart) {
+    mdnsRestart = false;
+    lock();
+    String h = pendingHost;
+    unlock();
+    // Refuse a name another device already answers to (the page shows why).
+    IPAddress other = netUp() ? MDNS.queryHost(h.c_str(), 2000) : IPAddress();
+    bool taken = !(other == IPAddress()) && !(other == netIP());
+    lock();
+    if (taken) takenHost = h;
+    else { hostName = h; prefs.putString("host", h); }
+    unlock();
+    if (taken) Serial.printf("%s.local is already used by %s\n", h.c_str(), other.toString().c_str());
+    else {
+      netSetHostname(h);
+      if (netUp()) startMdns();
+      Serial.printf("Web address is now http://%s.local/\n", h.c_str());
+    }
+  }
+
+  if (scanRequested && netUp()) {
     scanRequested = false;
     doAmpScan();
-  } else if (net != NET_ONLINE && scanRequested) {
+  } else if (scanRequested && netDown()) {
     scanRequested = false;
     lock(); scanning = false; unlock();
   }
 
-  runWifiScan();
   updateLed();
-  checkResetButton();
-  if (forgetRequested && (long)(millis() - forgetAt) > 0) forgetWifi();
+  netAfterLoop();
   delay(10);
 }
