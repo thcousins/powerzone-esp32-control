@@ -2,7 +2,7 @@
 
 A simple, touch-friendly control page for **Blaze / Sonance PowerZone Connect** amplifiers, hosted on an ESP32. It runs on Wi‑Fi ESP32 boards and on the wired **M5Stack Unit PoE‑P4** (Ethernet with Power over Ethernet).
 
-**Version 1.9.1.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
+**Version 2.0.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
 
 ### Master
 
@@ -182,6 +182,12 @@ That rewrites `firmware/PowerZoneControl/page.h`, stamping the version into both
 
 ```
 node tools/test_master.mjs
+```
+
+The browser scenarios run the page against a fake controller and fake amplifiers in headless Chrome (needs Node.js and Google Chrome; set `CHROME` if it isn't in its usual place). They take about a minute and a half:
+
+```
+node tools/test_browser.mjs
 ```
  (A page opened straight from `web/` shows its version as "dev".) You can also test `web/index.html` directly from a laptop: open the file in a browser and either enter the amp's IP in Settings (settings are then saved in that browser only) or turn on demo mode.
 

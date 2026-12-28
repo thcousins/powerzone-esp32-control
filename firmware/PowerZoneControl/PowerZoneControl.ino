@@ -53,6 +53,10 @@
   #include <WiFi.h>
   #include <DNSServer.h>
 #endif
+#include <esp_arduino_version.h>
+#if ESP_ARDUINO_VERSION_MAJOR < 3
+  #error "PowerZone Zone Control needs the esp32 board package 3.0 or later (Tools > Board > Boards Manager)."
+#endif
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <AsyncTCP.h>
@@ -115,6 +119,7 @@ volatile bool mdnsRestart = false;
 String devicesJson = "[]";    // last mDNS search result
 volatile bool scanRequested = false;
 volatile bool scanning = false;
+volatile unsigned long lastScanEnd = 0;   // when the last amplifier search finished (0 = none yet)
 
 // set by web handlers, acted on in loop()
 volatile bool forgetRequested = false;   // Wi-Fi: forget the network; Ethernet: apply new network settings
@@ -164,6 +169,13 @@ static bool rejectForeign(AsyncWebServerRequest* r) {
   return true;
 }
 
+// True if the value is now in flash. An empty value removes the key, because
+// putString() returns 0 for "" whether or not the write worked.
+static bool storeString(Preferences& p, const char* key, const String& v) {
+  if (v.length()) return p.putString(key, v) == v.length();
+  return !p.isKey(key) || p.remove(key);
+}
+
 // ---------- amplifier discovery (runs in loop, never in a web handler) ----------
 static void doAmpScan() {
   int n = MDNS.queryService("pasconnect", "tcp");
@@ -182,6 +194,7 @@ static void doAmpScan() {
   lock();
   devicesJson = out;
   scanning = false;
+  lastScanEnd = millis() | 1;   // never 0, which means "none yet"
   unlock();
   Serial.printf("Amplifier search: found %d\n", n > 0 ? n : 0);
 }
@@ -953,26 +966,42 @@ static void handlePostConfig(AsyncWebServerRequest* req) {
   if (ip.length() && !validHost(ip)) { req->send(400, "text/plain", "Invalid amplifier address"); return; }
   if (!ui.startsWith("{") || !ui.endsWith("}") || ui.length() > 3500) { req->send(400, "text/plain", "Invalid settings"); return; }
 
+  // Only values that changed are written, and nothing takes effect unless every write worked:
+  // if the settings can't be stored, a new amplifier address written just before is put back.
   lock();
-  ampIp = ip;
-  uiJson = ui;
-  prefs.putString("ip", ampIp);
-  bool stored = prefs.putString("ui", uiJson);   // never empty, so 0 means the flash write failed
-  if (host != curHost) {
-    pendingHost = host;
-    takenHost = "";
-    mdnsRestart = true;   // checked and applied from loop(): an mDNS query blocks, which the web server's task mustn't
+  bool ok = ip == ampIp || storeString(prefs, "ip", ip);
+  if (ok && ui != uiJson && !storeString(prefs, "ui", ui)) {
+    ok = false;
+    if (ip != ampIp) storeString(prefs, "ip", ampIp);
+  }
+  if (ok) {
+    ampIp = ip;
+    uiJson = ui;
+    if (host != curHost) {
+      pendingHost = host;
+      takenHost = "";
+      mdnsRestart = true;   // checked and applied from loop(): an mDNS query blocks, which the web server's task mustn't
+    }
   }
   unlock();
-  if (!stored) { req->send(500, "text/plain", "The controller couldn't store the settings."); return; }
+  if (!ok) {
+    Serial.println("Settings NOT saved: flash write failed");
+    req->send(500, "text/plain", "The controller couldn't store the settings, so nothing was changed. Try again, or restart the controller.");
+    return;
+  }
   Serial.printf("Settings saved. Amplifier: %s\n", ampIp.length() ? ampIp.c_str() : "(automatic)");
   req->send(200, "application/json", "{\"ok\":true}");
 }
 
 static void handleAmpScan(AsyncWebServerRequest* req) {
   if (rejectForeign(req)) return;
-  scanning = true;
-  scanRequested = true;
+  // Every open screen can ask: a search that's running, or one under 20 s old, answers them all.
+  // The Search button in Settings sends force=1 for a fresh one.
+  bool force = req->hasParam("force", true);
+  if (!scanning && (force || !lastScanEnd || millis() - lastScanEnd > 20000)) {
+    scanning = true;
+    scanRequested = true;
+  }
   req->send(202, "application/json", "{\"ok\":true}");
 }
 

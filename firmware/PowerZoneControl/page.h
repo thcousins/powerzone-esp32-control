@@ -1,8 +1,8 @@
 // GENERATED FILE - do not edit. Edit VERSION and the files in web/, then run tools/build_page.py
 #pragma once
 
-#define APP_VERSION "1.9.1"
-#define PAGE_ETAG "de5fb66bf8ac"
+#define APP_VERSION "2.0"
+#define PAGE_ETAG "bb508379086a"
 
 static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 <html lang="en">
@@ -493,7 +493,7 @@ body.hot header{padding-top:10px}
    SETUP.SYSTEM.CUSTOM1 so every screen shares it. */
 'use strict';
 // Stamped from the VERSION file by tools/build_page.py; shows "dev" when the file is opened unbuilt.
-const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('1.9.1');
+const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('2.0');
 const LETTERS = 'ABCDEFGH';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -520,6 +520,7 @@ const UNREACHABLE = "Can't reach the amplifier. It may be asleep in an Eco power
 let api = true;   // false when the page is opened without the ESP32 (e.g. as a file on a laptop)
 let cfg = {ampIp: '', ui: {}, devices: [], scanning: false};
 let ws = null, wsOpen = false, ready = false, gen = 0, retryTimer = null, ampIp = '', failCount = 0;
+let noAmpWait = 10;   // seconds between searches while no amplifier is known: 10, 30, then every 60
 let regs = {}, zones = [], outs = [], inactive = {};
 let queue = [], inflight = [];
 let peaks = {}, hot = {}, hotShown = [], hotGoodUntil = 0;   // input-too-loud warning
@@ -670,19 +671,21 @@ async function refreshDevices() {
   if (!api) return;
   try { const r = await fetch('api/config', {cache: 'no-store'}); const c = await r.json(); cfg.devices = c.devices; cfg.scanning = c.scanning; } catch (_) {}
 }
-async function findAmps(secs) {   // ask the ESP32 to search for amplifiers, then wait for the result
+async function findAmps(secs, force) {   // ask the ESP32 to search for amplifiers, then wait for the result
   if (!api) return;
-  try { await fetch('api/scan', post()); } catch (_) { return; }
+  // Without force, the controller may answer with a search under 20 s old instead of starting one.
+  try { await fetch('api/scan', post(force ? new URLSearchParams({force: '1'}) : undefined)); } catch (_) { return; }
   for (let i = 0; i < secs; i++) { await sleep(1000); await refreshDevices(); if (!cfg.scanning) break; }
 }
-async function saveCfg(host) {
-  if (demoMode) { try { localStorage.setItem('pzdemoui', JSON.stringify(demoUi)); } catch (_) {} return; }
+async function saveCfg(host, ip, ui) {   // stores the settings; throws if they weren't stored
+  if (demoMode) { try { localStorage.setItem('pzdemoui', JSON.stringify(ui)); } catch (_) {} return; }
   if (api) {
-    const body = new URLSearchParams({ampIp: cfg.ampIp || '', ui: JSON.stringify(U()), host: host || cfg.host});
-    const r = await fetch('api/config', post(body));
-    if (!r.ok) throw new Error('Save failed: ' + await r.text());
+    const body = new URLSearchParams({ampIp: ip, ui: JSON.stringify(ui), host: host || cfg.host});
+    let r;
+    try { r = await fetch('api/config', post(body)); } catch (_) { throw new Error("Couldn't reach the controller. Nothing was saved."); }
+    if (!r.ok) throw new Error((await r.text()) || 'The controller didn\'t store the settings.');
   } else {
-    try { localStorage.setItem('pzcfg', JSON.stringify({ampIp: cfg.ampIp, ui: U()})); } catch (_) {}
+    try { localStorage.setItem('pzcfg', JSON.stringify({ampIp: ip, ui})); } catch (_) {}
   }
 }
 
@@ -751,9 +754,15 @@ function connect() {
   }
   if (!ampIp) {
     status('No amplifier set', 'bad'); render();
-    if (api) retryTimer = setTimeout(async () => { await findAmps(6); if (my === gen) connect(); }, 10000);
+    if (api) {
+      const wait = noAmpWait;
+      noAmpWait = Math.min(noAmpWait * 3, 60);
+      // a hidden page (screen off) doesn't search; it starts again when it's shown
+      retryTimer = setTimeout(async () => { if (!document.hidden) await findAmps(6); if (my === gen) connect(); }, wait * 1000);
+    }
     return;
   }
+  noAmpWait = 10;
   if (!zones.length) loadSnapshot(); else cached = true;   // keep showing what we last knew
   status(failCount > 1 ? "Can't reach amp, retrying…" : demoMode ? 'Starting demo…' : 'Connecting to ' + ampIp + '…', failCount > 1 ? 'bad' : '');
   render();
@@ -1515,6 +1524,12 @@ function opts(list, cur) {
 const formState = () => JSON.stringify($$('#settingsView input:not(#demo):not(.netin), #settingsView select')
   .map(e => e.type === 'checkbox' ? e.checked : e.value));
 let loadedForm = '';   // '' = not showing the settings page
+/* Each field's value when the form was last filled in. Save writes only the fields that differ,
+   on top of what's stored now, so changes saved on other screens meanwhile are kept. */
+let orig = new WeakMap();
+const fieldVal = el => el.type === 'checkbox' ? el.checked : el.value;
+const changed = el => !!el && orig.has(el) && fieldVal(el) !== orig.get(el);
+function recordOrig() { orig = new WeakMap(); $$('#settingsView input, #settingsView select').forEach(el => orig.set(el, fieldVal(el))); }
 function markDirty() { $('#save').disabled = formState() === loadedForm; }
 $('#settingsView').addEventListener('input', markDirty);
 $('#settingsView').addEventListener('change', markDirty);
@@ -1532,7 +1547,7 @@ function renderSettings() {
   $('#host').value = cfg.host || '';
   $('#hostSec').hidden = !api || demoMode;
   renderFound(); renderSettingsAmp(); renderWifi(); renderEth(); renderFw();
-  loadedForm = formState(); markDirty();
+  loadedForm = formState(); recordOrig(); markDirty();
 }
 function renderWifi() {
   const w = cfg.wifi;
@@ -1696,7 +1711,7 @@ function renderFound() {
 }
 $('#scan').onclick = async () => {
   cfg.scanning = true; renderFound();
-  await findAmps(15);
+  await findAmps(15, true);
   cfg.scanning = false; renderFound();
 };
 /* Web address (mDNS name). The controller checks that no other device uses the name before it
@@ -1727,34 +1742,46 @@ async function moveTo(h) {
 }
 
 $('#save').onclick = async () => {
-  const oldIp = cfg.ampIp || '';
   const newHost = $('#host').value.trim().toLowerCase().replace(/\.local\.?$/, '');
-  const hostChanged = api && !demoMode && newHost !== cfg.host;
+  const hostChanged = api && !demoMode && changed($('#host')) && newHost !== cfg.host;
   if (hostChanged && !hostOk(newHost)) return toast('Web address: use letters, digits and hyphens (up to 63), not starting or ending with a hyphen.', true);
-  cfg.ampIp = $('#ip').value.trim();
-  const u = U(); u.title = $('#ttl').value.trim(); u.hot = $('#hotLvl').value;
+  const usedIp = cfg.ampIp || '';
+  // Start from what's stored now: another screen may have saved since this form was filled in.
+  if (api && !demoMode) {
+    try { await loadCfg(); } catch (_) { return toast("Couldn't reach the controller. Nothing was saved.", true); }
+  }
+  // The new settings are built on a copy, and only take effect once they're stored.
+  const u = JSON.parse(JSON.stringify(U()));
+  const zc = z => ((u.zones = u.zones || {})[z] = u.zones[z] || {});
+  const ic = id => ((u.inputs = u.inputs || {})[id] = u.inputs[id] || {});
+  const ip = changed($('#ip')) ? $('#ip').value.trim() : (cfg.ampIp || '');
+  if (changed($('#ttl'))) u.title = $('#ttl').value.trim();
+  if (changed($('#hotLvl'))) u.hot = $('#hotLvl').value;
   const ampCmds = [];
   $$('#zoneRows tr[data-z]').forEach(tr => {
-    const z = tr.dataset.z, c = Z(z);
-    const show = $('.zs', tr); if (show) c.hide = !show.checked;
+    const z = tr.dataset.z;
+    const show = $('.zs', tr); if (changed(show)) zc(z).hide = !show.checked;
     const capEl = $('.zc', tr);
-    if (capEl) { const v = capEl.value.trim(); if (v === '' || !isFinite(parseFloat(v))) delete c.cap; else c.cap = clamp(parseFloat(v), -80, 0); }
+    if (changed(capEl)) { const v = capEl.value.trim(), c = zc(z); if (v === '' || !isFinite(parseFloat(v))) delete c.cap; else c.cap = clamp(parseFloat(v), -80, 0); }
     const nEl = $('.zn', tr), n = nEl.value.replace(/"/g, '').trim().slice(0, 32);
-    if (!nEl.disabled && n && n !== regs[`ZONE-${z}.NAME`]) { ampCmds.push(`SET ZONE-${z}.NAME "${n}"`); regs[`ZONE-${z}.NAME`] = n; }
+    if (changed(nEl) && !nEl.disabled && n && n !== regs[`ZONE-${z}.NAME`]) ampCmds.push([`ZONE-${z}.NAME`, `"${n}"`, n]);
   });
-  $$('#inRows tr[data-i]').forEach(tr => { I(tr.dataset.i).hide = !$('.is', tr).checked; });
+  $$('#inRows tr[data-i]').forEach(tr => { const el = $('.is', tr); if (changed(el)) ic(tr.dataset.i).hide = !el.checked; });
   if (ready) {
-    [['#pMode', 'SETUP.POWER.POWER_ON'], ['#pStandby', 'SETUP.POWER.STANDBY_TIME'], ['#pMute', 'SETUP.POWER.MUTE_TIME']].forEach(([s, r]) => {
-      const v = $(s).value;
-      if (v !== '' && v !== regs[r]) { ampCmds.push(`SET ${r} ${v}`); regs[r] = v; }
+    [['#pMode', 'SETUP.POWER.POWER_ON'], ['#pStandby', 'SETUP.POWER.STANDBY_TIME'], ['#pMute', 'SETUP.POWER.MUTE_TIME']].forEach(([sel, r]) => {
+      const v = $(sel).value;
+      if (changed($(sel)) && v !== '' && v !== regs[r]) ampCmds.push([r, v, v]);
     });
   }
-  try { await saveCfg(hostChanged && newHost); } catch (e) { return toast(e.message, true); }
-  // shown as saved straight away (regs updated above); the amp's answer, or a failure, corrects them
-  ampCmds.forEach(c => { const get = 'GET ' + c.split(' ')[1]; cmd(c).then(() => cmd(get).catch(() => {}), e => fail(e, get)); });
+  // Nothing has changed yet if this fails, and the form keeps the edits so Save can be tried again.
+  try { await saveCfg(hostChanged && newHost, ip, u); } catch (e) { return toast(e.message, true); }
+  cfg.ampIp = ip;
+  if (demoMode) demoUi = u; else cfg.ui = u;
+  // shown as saved straight away; the amp's answer, or a failure, corrects them
+  ampCmds.forEach(([r, arg, v]) => { regs[r] = v; cmd(`SET ${r} ${arg}`).then(() => cmd('GET ' + r).catch(() => {}), e => fail(e, 'GET ' + r)); });
   toast('Settings saved');
   loadedForm = '';   // stay on Settings: re-render from what was saved, so Save greys out and Back needs no question
-  if (cfg.ampIp !== oldIp || !wsOpen) connect(); else render();
+  if (cfg.ampIp !== usedIp || !wsOpen) connect(); else render();
   if (hostChanged) moveTo(newHost);
 };
 // Back with unsaved changes asks first (Save is lit only when something changed).
