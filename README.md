@@ -2,7 +2,7 @@
 
 A simple, touch-friendly control page for **Blaze / Sonance PowerZone Connect** amplifiers, hosted on an ESP32. It runs on Wi‑Fi ESP32 boards and on the wired **M5Stack Unit PoE‑P4** (Ethernet with Power over Ethernet).
 
-**Version 1.9.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
+**Version 1.9.1.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
 
 ### Master
 
@@ -95,7 +95,7 @@ The same sketch builds for both kinds of board. The board you select in Arduino 
 
 ## Setup: Wi‑Fi ESP32 boards
 
-1. Install Espressif's **esp32** board package. Open `firmware/PowerZoneControl/PowerZoneControl.ino` in Arduino IDE.
+1. Install Espressif's **esp32** board package, version 3 or later. Open `firmware/PowerZoneControl/PowerZoneControl.ino` in Arduino IDE.
 2. Select your board (FireBeetle 2 ESP32-E or ESP32 Dev Module) and port, then upload.
 3. On a phone, join the Wi‑Fi hotspot **ZoneControl-XXXX**. A setup page pops up (if it doesn't, browse to `http://192.168.4.1`).
 4. Pick your staff network, enter its password and tap **Connect**. The page shows the controller's new address.

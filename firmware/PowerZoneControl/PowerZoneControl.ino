@@ -118,7 +118,7 @@ volatile bool scanning = false;
 
 // set by web handlers, acted on in loop()
 volatile bool forgetRequested = false;   // Wi-Fi: forget the network; Ethernet: apply new network settings
-unsigned long forgetAt = 0;
+volatile unsigned long forgetAt = 0;
 
 // ---------- helpers ----------
 static String jsonEscape(const String& s) {
@@ -212,7 +212,6 @@ static void checkResetButton(void (*onHold)()) {
 Preferences netPrefs;
 bool ethOk = false;                 // the Ethernet hardware started
 bool ethOnline = false;             // cable in and an address assigned
-unsigned long ethSince = 0;
 char ethHost[64] = DEVICE_HOSTNAME; // read by the network event task
 // Saved settings: mode "dhcp" or "static"; the rest only for "static".
 String netMode = "dhcp", netIp, netMask, netGw, netDns;
@@ -244,14 +243,14 @@ static void onNetEvent(arduino_event_id_t event) {
   }
 }
 
-// A subnet mask must be ones followed by zeros (255.255.255.0, not 255.0.255.0).
-static bool validMask(const IPAddress& m) {
-  uint32_t v = ((uint32_t)m[0] << 24) | ((uint32_t)m[1] << 16) | ((uint32_t)m[2] << 8) | m[3];
-  return v != 0 && ((~v + 1) & ~v) == 0;
-}
-
 static uint32_t ipNum(const IPAddress& a) {
   return ((uint32_t)a[0] << 24) | ((uint32_t)a[1] << 16) | ((uint32_t)a[2] << 8) | a[3];
+}
+
+// A subnet mask must be ones followed by zeros (255.255.255.0, not 255.0.255.0).
+static bool validMask(const IPAddress& m) {
+  uint32_t v = ipNum(m);
+  return v != 0 && ((~v + 1) & ~v) == 0;
 }
 
 static bool beginEthernet() {
@@ -299,8 +298,7 @@ static void netLoop() {
   bool up = ETH.linkUp() && ETH.hasIP() && ETH.localIP() != IPAddress();
   if (up && !ethOnline) {
     ethOnline = true;
-    ethSince = millis();
-    lock(); scanning = true; unlock();
+    scanning = true;
     scanRequested = true;
     startMdns();
     lock();
@@ -326,8 +324,6 @@ static String netJson() {
   j += ",\"ip\":\"" + (ethOnline ? ETH.localIP().toString() : String("")) + "\"";
   j += ",\"curMask\":\"" + (ethOnline ? ETH.subnetMask().toString() : String("")) + "\"";
   j += ",\"curGw\":\"" + (ethOnline ? ETH.gatewayIP().toString() : String("")) + "\"";
-  j += ",\"curDns\":\"" + (ethOnline ? ETH.dnsIP(0).toString() : String("")) + "\"";
-  j += ",\"mac\":\"" + ETH.macAddress() + "\"";
   lock();
   j += ",\"mode\":\"" + netMode + "\",\"sip\":\"" + netIp + "\",\"mask\":\"" + netMask +
        "\",\"gw\":\"" + netGw + "\",\"dns\":\"" + netDns + "\"}";
@@ -365,8 +361,8 @@ static void handleNetSave(AsyncWebServerRequest* req) {
   netPrefs.putString("dns", dns);
   unlock();
   Serial.printf("Network settings saved (%s); restarting\n", mode.c_str());
-  forgetRequested = true;
   forgetAt = millis() + 800;   // let the reply get out first
+  forgetRequested = true;      // last: loop() acts on it at once
   req->send(200, "application/json", "{\"ok\":true}");
 }
 
@@ -418,7 +414,7 @@ String apName;
 String savedSsid, savedPass;           // stored in NVS, only after a successful connection
 String trySsid, tryPass;               // the current attempt
 bool tryIsNew = false;                 // attempt came from the setup page (save on success)
-unsigned long tryStart = 0, lastRetry = 0, onlineSince = 0, offlineSince = 0, apSince = 0;
+unsigned long tryStart = 0, lastRetry = 0, onlineSince = 0, offlineSince = 0;
 volatile uint8_t lastReason = 0;
 volatile int discCount = 0;
 
@@ -461,7 +457,6 @@ static void startAP() {
   delay(100);
   dns.start(53, "*", WiFi.softAPIP());
   apOn = true;
-  apSince = millis();
   wifiScanRequested = true;
   Serial.printf("Setup hotspot \"%s\" open. Join it and go to http://%s/\n",
                 apName.c_str(), WiFi.softAPIP().toString().c_str());
@@ -502,14 +497,12 @@ static void onConnected() {
   onlineSince = millis();
   offlineSince = 0;
   String ip = WiFi.localIP().toString();
-  lock();   // savedSsid is read by the /wifi/status handler on the web server's task
-  if (tryIsNew || trySsid != savedSsid || tryPass != savedPass) {
+  lock();
+  if (tryIsNew) {
     savedSsid = trySsid;
     savedPass = tryPass;
     wifiPrefs.putString("ssid", savedSsid);
     wifiPrefs.putString("pass", savedPass);
-  }
-  if (tryIsNew || portalState == "connecting") {
     portalState = "connected";
     portalSsid = trySsid;
     portalMsg = ip;
@@ -608,8 +601,8 @@ static String netJson() {
 
 static void handleForget(AsyncWebServerRequest* req) {
   if (rejectForeign(req)) return;
-  forgetRequested = true;
   forgetAt = millis() + 800;   // let the reply get out first
+  forgetRequested = true;      // last: loop() acts on it at once
   req->send(200, "application/json", "{\"ok\":true,\"ap\":\"" + jsonEscape(apName) + "\"}");
 }
 
@@ -652,7 +645,7 @@ static void handleWifiStatus(AsyncWebServerRequest* req) {
   lock();
   String j = "{\"state\":\"" + portalState + "\",\"ssid\":\"" + jsonEscape(portalSsid) +
              "\",\"message\":\"" + jsonEscape(portalMsg) + "\",\"host\":\"" + hostName + "\",\"ap\":\"" +
-             jsonEscape(apName) + "\",\"saved\":\"" + jsonEscape(savedSsid) + "\"}";
+             jsonEscape(apName) + "\"}";
   unlock();
   AsyncWebServerResponse* res = req->beginResponse(200, "application/json", j);
   res->addHeader("Cache-Control", "no-store");
@@ -696,8 +689,6 @@ static void netStart() {   // after the web server is up
 }
 
 static void netLoop() {
-  if (apOn) dns.processNextRequest();
-
   if (pendingTry) {
     pendingTry = false;
     lock();
@@ -966,13 +957,14 @@ static void handlePostConfig(AsyncWebServerRequest* req) {
   ampIp = ip;
   uiJson = ui;
   prefs.putString("ip", ampIp);
-  prefs.putString("ui", uiJson);
+  bool stored = prefs.putString("ui", uiJson);   // never empty, so 0 means the flash write failed
   if (host != curHost) {
     pendingHost = host;
     takenHost = "";
     mdnsRestart = true;   // checked and applied from loop(): an mDNS query blocks, which the web server's task mustn't
   }
   unlock();
+  if (!stored) { req->send(500, "text/plain", "The controller couldn't store the settings."); return; }
   Serial.printf("Settings saved. Amplifier: %s\n", ampIp.length() ? ampIp.c_str() : "(automatic)");
   req->send(200, "application/json", "{\"ok\":true}");
 }
@@ -1066,7 +1058,7 @@ void loop() {
     doAmpScan();
   } else if (scanRequested && netDown()) {
     scanRequested = false;
-    lock(); scanning = false; unlock();
+    scanning = false;
   }
 
   updateLed();
