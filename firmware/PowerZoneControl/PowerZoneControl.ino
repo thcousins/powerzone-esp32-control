@@ -58,12 +58,15 @@
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 #include <esp_mac.h>
+#include <esp_ota_ops.h>
+#include <Update.h>
 #include <vector>
 #include <algorithm>
 
 #include "page.h"   // APP_VERSION, PAGE_ETAG, INDEX_HTML and WIFI_HTML (generated from VERSION and web/)
 
 // ---------- options ----------
+#define OTA_PASSWORD ""                 // "" = anyone who can open the page can update the firmware; or set a password
 #define DEVICE_HOSTNAME "zonecontrol"   // default name: page at http://zonecontrol.local (changeable in Settings)
 
 #if USE_ETHERNET
@@ -78,11 +81,13 @@
   #define ETH_PHY_POWER 51            // the chip's reset pin
   #define ETH_CLK_MODE  EMAC_CLK_EXT_IN   // 50 MHz reference clock from the Ethernet chip, on GPIO 50
 #endif
+#define FW_BOARD "ethernet"
 #define LED_R_PIN      17               // RGB LED (common anode: LOW = on); -1 to disable
 #define LED_G_PIN      15
 #define LED_B_PIN      16
 #define RESET_PIN      45               // user button; hold 5 s to go back to DHCP
 #else
+#define FW_BOARD "wifi"
 #define AP_PREFIX       "ZoneControl-"  // setup hotspot name, followed by 4 hex digits
 #define AP_PASSWORD     ""              // "" = open hotspot; or 8+ characters
 #define LED_PIN         2               // FireBeetle 2 ESP32-E onboard LED; -1 to disable
@@ -736,6 +741,148 @@ static void netAfterLoop() {
 }
 #endif
 
+// ---------- firmware update over the network (Settings -> Advanced options -> Firmware update) ----------
+// The page POSTs the .bin as the raw request body. It is written to the spare app partition while
+// the current firmware keeps running, so a failed or interrupted upload changes nothing.
+// Everything here except otaLoop() runs on the web server's task.
+// The page looks for this tag inside a .bin to check it's ours, and for which board, before sending it.
+static const char FW_TAG[] = "PZC-FW[" APP_VERSION "|" FW_BOARD "]";
+const size_t OTA_HEAD = 36;                        // image header + segment header + app descriptor magic
+const unsigned long OTA_STALL_MS   = 15000;        // an upload this quiet may be replaced by a new one
+const unsigned long OTA_CONFIRM_MS = 15000;        // new firmware is kept once it has been online this long
+const unsigned long OTA_REVERT_MS  = 300000;       // ...or undone if it hasn't got online by now
+uint32_t bootId = 0;                               // changes at every start: tells the page the restart happened
+AsyncWebServerRequest* otaReq = nullptr;           // the upload in progress
+String otaError;
+uint8_t otaHead[OTA_HEAD];
+size_t otaHeadLen = 0;
+unsigned long otaLastData = 0;
+bool otaPending = false;                           // running new firmware that hasn't been confirmed yet
+volatile bool otaRestart = false;
+volatile unsigned long otaRestartAt = 0;
+
+// Stops the Arduino core from accepting new firmware the moment it starts: otaLoop() does it once
+// the controller is back online. If it crashes or restarts before that, the old firmware comes back.
+extern "C" bool verifyRollbackLater() { return true; }
+
+static bool otaKeyOk(AsyncWebServerRequest* req) {
+  if (!strlen(OTA_PASSWORD)) return true;
+  auto h = req->getHeader("X-PZC-Key");
+  return h && h->value() == OTA_PASSWORD;
+}
+
+static size_t otaMaxSize() {
+  const esp_partition_t* part = esp_ota_get_next_update_partition(nullptr);
+  // With a single app partition ("Huge APP") there is no spare one: IDF may hand back the running one.
+  return part && part != esp_ota_get_running_partition() ? part->size : 0;
+}
+
+// An app image for this chip? (bootloader.bin and merged.bin, exported next to it, are not.)
+static bool otaHeadOk() {
+  uint16_t chip = otaHead[12] | (otaHead[13] << 8);
+  uint32_t magic = otaHead[32] | (otaHead[33] << 8) | (otaHead[34] << 16) | ((uint32_t)otaHead[35] << 24);
+  if (otaHead[0] != 0xE9 || magic != 0xABCD5432) { otaError = "That isn't a firmware file for this controller."; return false; }
+  if (chip != CONFIG_IDF_FIRMWARE_CHIP_ID) { otaError = "That firmware was built for a different board."; return false; }
+  return true;
+}
+
+static void otaWrite(uint8_t* data, size_t len) {
+  if (len && Update.write(data, len) != len) {
+    otaError = String("Couldn't write the firmware: ") + Update.errorString();
+    Update.abort();
+  }
+}
+
+static void handleUpdateBody(AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) {
+  if (index == 0) {
+    if (!req->hasHeader("X-PZC") || !otaKeyOk(req)) return;                       // handleUpdate() answers
+    if (otaRestart || (otaReq && millis() - otaLastData < OTA_STALL_MS)) return;  // busy: likewise
+    if (otaReq) Update.abort();
+    otaReq = req;
+    otaError = "";
+    otaHeadLen = 0;
+    otaLastData = millis();
+    req->onDisconnect([req]() {
+      if (otaReq != req) return;
+      otaReq = nullptr;
+      Update.abort();
+      Serial.println("Firmware upload interrupted; nothing changed");
+    });
+    Serial.printf("Firmware upload: %u bytes\n", (unsigned)total);
+    if (otaPending) otaError = "The last update is still being checked. Try again in half a minute.";
+    else if (!otaMaxSize()) otaError = "This board has no room for updates: choose a partition scheme with OTA in Arduino IDE and upload once by USB.";
+    else if (total > otaMaxSize()) otaError = "The firmware is too big for this board's partition scheme.";
+    else if (total < 100000) otaError = "That isn't a firmware file for this controller.";
+    else if (!Update.begin(total)) otaError = String("Couldn't start the update: ") + Update.errorString();
+  }
+  if (req != otaReq) return;
+  otaLastData = millis();
+  if (otaError.length()) return;   // keep reading to the end, so the browser gets the reply rather than a dropped connection
+  if (otaHeadLen < OTA_HEAD) {     // hold the first bytes back until they've been checked
+    size_t n = std::min(len, OTA_HEAD - otaHeadLen);
+    memcpy(otaHead + otaHeadLen, data, n);
+    otaHeadLen += n;
+    data += n;
+    len -= n;
+    if (otaHeadLen < OTA_HEAD) return;
+    if (!otaHeadOk()) { Update.abort(); return; }
+    otaWrite(otaHead, OTA_HEAD);
+    if (otaError.length()) return;
+  }
+  otaWrite(data, len);
+}
+
+static void handleUpdate(AsyncWebServerRequest* req) {   // called once the whole body has arrived
+  if (rejectForeign(req)) return;
+  if (!otaKeyOk(req)) { req->send(401, "text/plain", "Wrong update password."); return; }
+  if (req != otaReq) {
+    bool busy = otaReq || otaRestart;
+    req->send(busy ? 409 : 400, "text/plain", busy ? "Another update is already in progress." : "No firmware received.");
+    return;
+  }
+  otaReq = nullptr;
+  if (!otaError.length() && !Update.end()) otaError = String("The firmware didn't pass its check: ") + Update.errorString();
+  if (otaError.length()) {
+    Serial.printf("Firmware update refused: %s\n", otaError.c_str());
+    req->send(400, "text/plain", otaError);
+    return;
+  }
+  Serial.println("Firmware update received; restarting into it");
+  otaRestartAt = millis() + 800;   // let the reply get out first
+  otaRestart = true;
+  req->send(200, "application/json", "{\"ok\":true}");
+}
+
+static String otaJson() {
+  return String("\"boot\":") + String(bootId) + ",\"ota\":{\"max\":" + String((unsigned)otaMaxSize()) +
+         ",\"chip\":" + String((int)CONFIG_IDF_FIRMWARE_CHIP_ID) + ",\"board\":\"" FW_BOARD "\",\"key\":" +
+         (strlen(OTA_PASSWORD) ? "true" : "false") + "}";
+}
+
+static void otaSetup() {
+  bootId = esp_random();
+  esp_ota_img_states_t st;
+  otaPending = esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY;
+  if (otaPending) Serial.println("New firmware: keeping it once it has been online for a few seconds");
+}
+
+static void otaLoop() {
+  if (otaRestart && (long)(millis() - otaRestartAt) > 0) { delay(100); ESP.restart(); }
+  if (!otaPending) return;
+  static unsigned long upSince = 0;
+  if (!netUp()) upSince = 0;
+  else if (!upSince) upSince = millis();
+  if (upSince && millis() - upSince > OTA_CONFIRM_MS) {
+    esp_ota_mark_app_valid_cancel_rollback();
+    otaPending = false;
+    Serial.println("New firmware confirmed");
+  } else if (!upSince && millis() > OTA_REVERT_MS) {
+    Serial.println("New firmware couldn't get online; going back to the previous one");
+    esp_ota_mark_app_invalid_rollback_and_reboot();
+    otaPending = false;   // only reached if there is nothing to go back to
+  }
+}
+
 // ---------- web handlers: control page ----------
 static void sendPage(AsyncWebServerRequest* req, const char* html) {
   // The ETag changes whenever the page does, so a browser that already has it
@@ -789,6 +936,8 @@ static void handleGetConfig(AsyncWebServerRequest* req) {
   j += "\"";
   j += ",\"fw\":\"" APP_VERSION "\"";
   j += ",";
+  j += otaJson();
+  j += ",";
   j += netPart;
   j += "}";
   unlock();
@@ -839,7 +988,8 @@ static void handleAmpScan(AsyncWebServerRequest* req) {
 void setup() {
   Serial.begin(115200);
   delay(200);
-  Serial.printf("\nPowerZone Zone Control v%s (%s)\n", APP_VERSION, USE_ETHERNET ? "Ethernet" : "Wi-Fi");
+  Serial.printf("\nPowerZone Zone Control v%s (%s) %s\n", APP_VERSION, USE_ETHERNET ? "Ethernet" : "Wi-Fi", FW_TAG);
+  otaSetup();
 
   ledInit();
   pinMode(RESET_PIN, INPUT_PULLUP);
@@ -858,6 +1008,7 @@ void setup() {
   server.on("/api/config", HTTP_GET, handleGetConfig);
   server.on("/api/config", HTTP_POST, handlePostConfig);
   server.on("/api/scan", HTTP_POST, handleAmpScan);
+  server.on("/api/update", HTTP_POST, handleUpdate, nullptr, handleUpdateBody);
   netRoutes();
   // Lets "Add to Home Screen" open the page full-screen in landscape
   server.on("/manifest.json", HTTP_GET, [](AsyncWebServerRequest* r) {
@@ -888,6 +1039,7 @@ void setup() {
 
 void loop() {
   netLoop();
+  otaLoop();
 
   if (mdnsRestart) {
     mdnsRestart = false;

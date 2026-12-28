@@ -2,7 +2,7 @@
 
 A simple, touch-friendly control page for **Blaze / Sonance PowerZone Connect** amplifiers, hosted on an ESP32. It runs on Wi‑Fi ESP32 boards and on the wired **M5Stack Unit PoE‑P4** (Ethernet with Power over Ethernet).
 
-**Version 1.8.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
+**Version 1.9.** See [CHANGELOG.md](CHANGELOG.md). The version is shown beside the settings icon (and in Settings).
 
 ### Master
 
@@ -21,6 +21,12 @@ The master's state is stored on the amplifier (in the integrator field `SETUP.SY
 ### Inputs
 
 Along the bottom, a mini **level meter for every input** shows which sources have signal (red dot = clipping). Press and hold an input's ⚙ to set its **sensitivity** (+14 dBu, +4 dBu, −10 dBV, Mic) and **gain/trim** (±15 dB). Unused inputs can be hidden in Settings.
+
+### "Too loud" warning
+
+If an input that's playing in a zone keeps peaking above 0 dB, a red banner drops down from the top of the page. This often happens when switching to a DJ whose mixer is turned right up: the sound distorts, and turning the zone faders down doesn't cure it. The banner gives the two steps: **turn DOWN the DJ mixer** (or whichever source it is), then **turn UP the zone's fader**. When the level comes right it turns green for a few seconds as a reminder to bring the faders up.
+
+One stray peak doesn't trigger it, and inputs that aren't playing anywhere are ignored. If a zone is playing a mix, any shown input counts, since the page can't tell which inputs are in the mix. ✕ hides the banner for 5 minutes on that screen. Change the level, or turn it off, in Settings → Inputs → **Warn when a playing input is too loud**.
 
 ### Power and standby
 
@@ -133,6 +139,20 @@ If the amp ends up on 169.254.x.x during the test, its DHCP renewal fails in sta
 - Status LED: slow blink = hotspot open, fast blink = connecting or waiting for the saved network, off = connected.
 - The setup hotspot is open (no password) so that it's easy to join; anyone nearby could join it while it's up. To require a password, set `AP_PASSWORD` at the top of the sketch.
 
+## Updating over the network (OTA)
+
+Version 1.9 has to be installed by USB. After that:
+
+1. In Arduino IDE, select the same board and partition scheme as before, then **Sketch → Export Compiled Binary**.
+2. On the control page: Settings → Advanced options → **Firmware update** → **Choose firmware file…** and pick the file ending **`.ino.bin`** in the sketch's `build` folder. (Not `merged.bin`, `bootloader.bin` or `partitions.bin`; the page refuses those.)
+3. Hold **Install**. The page shows progress, waits for the restart and reloads itself. Reload any other open screens. Settings are kept, and the amplifier carries on playing throughout.
+
+**Partition scheme:** updates need room for two copies of the firmware, so when you upload 1.9 by USB, pick a scheme in the **Tools** menu that includes OTA. On 4 MB Wi‑Fi boards, **Minimal SPIFFS (1.9MB APP with OTA)** gives the most room; "Huge APP" and "No OTA" schemes can't update over the network. The scheme can only be changed by USB. The Firmware update section says so if the board has no room.
+
+**If an update goes wrong:** the new firmware goes into a spare partition, so an interrupted upload leaves the old one running. After the restart, the new firmware is kept once it has been online for 15 seconds. If it crashes, loses power before then, or hasn't got online after 5 minutes, the controller goes back to the previous version.
+
+**Password:** by default anyone who can open the page can install firmware. To require a password, set `OTA_PASSWORD` at the top of the sketch before compiling (and don't commit it to a public repository). It's sent over plain HTTP, so it keeps out curious people, not someone capturing traffic on your network.
+
 ## Settings
 
 Stored on the ESP32, so every tablet shares them:
@@ -143,6 +163,7 @@ Stored on the ESP32, so every tablet shares them:
 - **Controller network** (PoE‑P4 only): Automatic (DHCP) or a fixed IP
 - **Per zone**: show/hide, and a **maximum volume** cap
 - **Per input**: show/hide (the noise generator is hidden by default)
+- **Too loud warning** level
 
 Written to the amplifier itself:
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9 (2026-12-28)
+
+Update the firmware and the page together. **Install this one by USB**; later versions can then be installed over the network.
+
+- **Updates over the network.** Settings → Advanced options → **Firmware update** installs a new `.bin` from the browser, with a progress bar. The file is checked first (right app, right board, complete). A failed or interrupted upload changes nothing, and if new firmware crashes or can't get online, the controller goes back to the previous version. Set `OTA_PASSWORD` in the sketch to require a password.
+- **"Too loud" banner.** When an input that's playing in a zone keeps going over the limit, a red banner drops down from the top: turn DOWN the DJ mixer (or that source), then turn UP the zone's fader. Once the level is right it turns green for a few seconds, with a reminder to bring the faders up. ✕ hides it for 5 minutes on that screen.
+- Settings → Inputs has a new **Warn when a playing input is too loud** option: above 0 dB (the default), −3 dB, −6 dB, or never.
+- In demo mode, the DJ booth is too loud for 25 seconds of every minute, so you can see the banner.
+
 ## 1.8 (2026-12-11)
 
 Update the firmware and the page together.

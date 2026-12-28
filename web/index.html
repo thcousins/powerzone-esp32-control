@@ -18,8 +18,8 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/
 button,select,input{font:inherit;color:inherit}
 /* The control surface is never text: no selection handles or long-press callout
    on iOS when a finger lands on a label next to a fader. Settings stay selectable. */
-#main,#inputs,header,#wheel,.modal,.banner,.toast{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-#app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:"head" "main" "wheel" "inputs";position:fixed;inset:0;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+#main,#inputs,header,#wheel,#hot,.modal,.banner,.toast{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto auto;grid-template-areas:"hot" "head" "main" "wheel" "inputs";position:fixed;inset:0;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
 header{grid-area:head}main,.page{grid-area:main}#inputs{grid-area:inputs}#wheel{grid-area:wheel}
 
 /* header */
@@ -197,6 +197,26 @@ dialog.sheet{color:var(--text)}dialog::backdrop{background:#000a}
 .toast{position:fixed;left:50%;bottom:90px;transform:translate(-50%,20px);background:#2a2f34;color:var(--text);padding:10px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.2s;max-width:calc(100% - 32px);z-index:30;box-shadow:0 4px 16px #0008}
 .toast.show{opacity:1;transform:translate(-50%,0)}.toast.bad{background:#5a1f22}
 
+/* "input too loud" banner: drops down from the top and pushes the page down, so it never covers a fader */
+#hot{grid-area:hot;display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s ease-out;background:#6d1518;color:#fff}
+#hot.show{grid-template-rows:1fr}
+#hot.good{background:#14532d}
+.hotin{overflow:hidden;min-height:0;visibility:hidden;transition:visibility .3s;display:flex;align-items:center;gap:6px 18px;padding:0 8px 0 16px}
+#hot.show .hotin{visibility:visible}
+.hotbody{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;padding:10px 0;padding-top:max(10px,env(safe-area-inset-top))}
+.hotbody b{font-size:17px}
+.hotsteps{display:flex;flex-wrap:wrap;gap:6px 10px}
+.hotstep{display:flex;align-items:center;gap:8px;background:#0005;border-radius:9px;padding:6px 12px 6px 8px;font-size:15px}
+.hotstep i{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#fff;color:#6d1518;font:800 16px/1 system-ui,sans-serif}
+.hotstep.up i{color:#14532d}
+#hotX{flex:none;width:44px;height:44px;border:0;background:none;color:#fff;font-size:20px;cursor:pointer}
+body.hot header{padding-top:10px}
+@media (prefers-reduced-motion:reduce){#hot,.hotin{transition:none}}
+@media (max-width:600px),(max-height:500px){.hotbody{gap:4px 12px;padding-bottom:7px}.hotbody b{font-size:15px}.hotstep{font-size:14px;padding:3px 10px 3px 5px}.hotstep i{width:20px;height:20px;font-size:13px}}
+
+#fwKey{height:44px;width:240px;max-width:100%;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--text)}
+.fwbar{width:100%;max-width:420px;height:10px;accent-color:var(--accent)}
+
 /* narrow cards: a slimmer knob and a tighter scale, so the label and the numbers stay inside the card */
 @container (max-width:118px){
   .zone{--tw:34px}
@@ -267,7 +287,7 @@ dialog.sheet{color:var(--text)}dialog::backdrop{background:#000a}
   .banner{top:8px}
   .toast{bottom:52px}
   /* main screen: inputs, status, power and settings share one bottom row */
-  body[data-view="main"] #app{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) auto auto;grid-template-areas:"main main" "wheel wheel" "inputs head"}
+  body[data-view="main"] #app{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:"hot hot" "main main" "wheel wheel" "inputs head"}
   body[data-view="main"] header{border:0;border-top:1px solid var(--line);padding:5px 12px calc(5px + env(safe-area-inset-bottom)) 6px}
   body[data-view="main"] header h1,body[data-view="main"] #statusText{display:none}
   body[data-view="main"] .pill{padding:6px}
@@ -283,6 +303,12 @@ dialog.sheet{color:var(--text)}dialog::backdrop{background:#000a}
 </head>
 <body data-view="main">
 <div id="app">
+  <div id="hot" role="alert"><div class="hotin">
+    <div class="hotbody"><b id="hotTitle"></b><span id="hotSteps" class="hotsteps">
+      <span class="hotstep"><i aria-hidden="true">↓</i><span id="hotDown"></span></span>
+      <span class="hotstep up"><i aria-hidden="true">↑</i><span id="hotUp"></span></span></span></div>
+    <button id="hotX" type="button" aria-label="Hide for 5 minutes" title="Hide for 5 minutes">✕</button>
+  </div></div>
   <header>
     <h1 id="title">Zone Control</h1>
     <span id="demoTag" class="demotag" hidden title="Demo mode: not controlling a real amplifier">Demo</span>
@@ -321,6 +347,11 @@ dialog.sheet{color:var(--text)}dialog::backdrop{background:#000a}
       <tbody id="inRows"></tbody>
     </table></div>
     <p class="hint">Hidden inputs are left out of the level strip and the source lists.</p>
+    <div class="field">
+      <label for="hotLvl">Warn when a playing input is too loud</label>
+      <select id="hotLvl"></select>
+      <p class="hint">A banner tells staff to turn the source down (for example the DJ's mixer) and the faders up. Pick a lower level to be warned sooner.</p>
+    </div>
 
     <p class="hint" id="info"></p>
 
@@ -376,6 +407,19 @@ dialog.sheet{color:var(--text)}dialog::backdrop{background:#000a}
         <button id="ethApply" class="btn ghost hold" type="button">Hold to apply and restart</button>
       </div>
       <p class="hint">The controller restarts with the new settings, and this page follows it to the new address. Choose a fixed IP outside the router's DHCP range. If the controller can't be reached afterwards, hold the button on the board for 5 seconds: it goes back to Automatic.</p>
+    </section>
+
+    <section id="fwSec" hidden>
+      <h3>Firmware update</h3>
+      <div class="wifibox">
+        <p class="hint" id="fwInfo" style="margin:0"></p>
+        <input type="file" id="fwFile" class="netin" accept=".bin,application/octet-stream" hidden>
+        <button id="fwPick" class="btn ghost" type="button">Choose firmware file…</button>
+        <input type="password" id="fwKey" class="netin" placeholder="Update password" aria-label="Update password" autocomplete="off" hidden>
+        <button id="fwGo" class="btn hold" type="button" hidden>Hold to install</button>
+        <progress id="fwBar" class="fwbar" max="100" value="0" aria-label="Upload progress" hidden></progress>
+      </div>
+      <p class="hint">Updates the controller and this page over the network; settings are kept and the music isn't affected. In Arduino IDE use Sketch → Export Compiled Binary, then choose the file ending <b>.ino.bin</b>. If new firmware can't start or get online, the controller goes back to the old one by itself.</p>
     </section>
     </details>
   </div></section>
@@ -472,6 +516,7 @@ let cfg = {ampIp: '', ui: {}, devices: [], scanning: false};
 let ws = null, wsOpen = false, ready = false, gen = 0, retryTimer = null, ampIp = '', failCount = 0;
 let regs = {}, zones = [], outs = [], inactive = {};
 let queue = [], inflight = [];
+let peaks = {}, hot = {}, hotShown = [], hotGoodUntil = 0;   // input-too-loud warning
 let meters = {}, disp = {}, clipAt = {}, dynOn = false, meterRAF = 0, lastT = 0;
 const drag = {}, lastLocal = {}, pend = {}, tmr = {};
 let inId = 0, inDrag = false, inPend = null, inTmr = null, inLast = 0;
@@ -573,7 +618,8 @@ class DemoSocket {
     const R = demoRegs, t = performance.now() / 1000, on = R['SYSTEM.STATUS.STATE'] === 'ON', L = [], lv = {};
     const wave = (base, ph, sw = 6) => base + sw * Math.sin(t * 2.1 + ph) + 3 * Math.sin(t * 7.3 + ph * 2) + (Math.random() - 0.5) * 4;
     const raw = {100: wave(-14, 0), 101: wave(-15, 0.7), 102: t % 9 < 0.5 ? 1.5 : wave(-24, 2, 8),
-      103: t % 20 < 7 ? wave(-20, 3, 10) : -144, 200: wave(-18, 4), 201: wave(-18.5, 4.6), 400: -144};
+      103: (t + 45) % 60 < 25 ? wave(0, 3, 3) : wave(-16, 3),   // the DJ is too loud for 25 s of every minute, to show the warning
+      200: wave(-18, 4), 201: wave(-18.5, 4.6), 400: -144};
     for (const id in raw) {
       const db = !on || raw[id] < -100 ? -144 : Math.min(3, raw[id] + (parseFloat(R[`IN-${id}.GAIN`]) || 0));
       lv[id] = db;
@@ -720,7 +766,7 @@ function handleLine(l) {
     let v = sp < 0 ? '' : l.slice(sp + 1).trim();
     if (key.indexOf('.DYN.') > 0) {   // live metering: kept out of regs, drawn by the meter loop
       if (key.endsWith('.CLIP')) { if (v === '1') clipAt[key] = performance.now(); }
-      else meters[key] = parseFloat(v);
+      else { const n = meters[key] = parseFloat(v); if (n > (peaks[key] ?? -144)) peaks[key] = n; }
       return;
     }
     if (v.length >= 2 && v[0] === '"' && v[v.length - 1] === '"') v = v.slice(1, -1);
@@ -808,7 +854,7 @@ function setDyn(on) {
   else if (!on && dynOn) { dynOn = false; cmd('UNSUBSCRIBE DYN').catch(() => {}); resetMeters(); }
 }
 function resetMeters() {
-  meters = {}; disp = {}; clipAt = {};
+  meters = {}; disp = {}; clipAt = {}; peaks = {}; hot = {}; hotShown = []; hotGoodUntil = 0;
   $$('[data-m]').forEach(el => el.style.setProperty('--lv', '0%'));
   $$('[data-clip]').forEach(el => el.classList.remove('on'));
 }
@@ -1257,6 +1303,71 @@ function fail(e, refresh) {
   if (refresh) cmd(refresh).catch(() => {});
 }
 
+/* ---------- "input too loud" banner ----------
+   A source that arrives too hot (typically a DJ's mixer) distorts however low the faders are.
+   The cure is to turn it down at the source and the zones up, so the banner says exactly that.
+   Only inputs that are playing in a zone count, and one stray peak isn't enough. */
+const HOT_OPTS = [['0', 'Above 0 dB (red)'], ['-3', 'Above −3 dB'], ['-6', 'Above −6 dB'], ['off', 'Never']];
+const HOT_HITS = 4, HOT_WINDOW = 6000, HOT_CALM = 8000, HOT_GOOD = 12000, HOT_SNOOZE = 300000;   // hits = quarter-seconds over the limit
+const hotSnooze = {};
+const hotSetting = () => HOT_OPTS.some(([v]) => v === String(U().hot)) ? String(U().hot) : '0';
+const listNames = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+function playingInputs() {   // {input id: [zones playing it]}; a mix could contain any input
+  const used = {}, all = allInputs().filter(id => id < 400);
+  for (const z of zones.filter(isActive)) {
+    const s = +regs[`ZONE-${z}.PRIMARY_SRC`];
+    if (s >= 500) shownInputs().filter(id => id < 400).forEach(id => { used[id] = used[id] || []; });
+    else if (all.includes(s)) (used[s] = used[s] || []).push(z);
+  }
+  return used;
+}
+function hotTick() {
+  const now = performance.now(), lim = hotSetting(), pk = peaks;
+  peaks = {};
+  if (ready && dynOn && lim !== 'off') for (const id of allInputs()) {
+    if (id >= 400) continue;   // the noise generator
+    const ch = regs[`IN-${id}.STEREO`] === '1' ? [id, id + 1] : [id];
+    const over = ch.some(c => Math.max(pk[`IN-${c}.DYN.SIGNAL`] ?? -144, meters[`IN-${c}.DYN.SIGNAL`] ?? -144) > +lim
+      || now - (clipAt[`IN-${c}.DYN.CLIP`] ?? -1e9) < 250);
+    const h = hot[id] = hot[id] || {hits: [], on: false};
+    if (over) h.hits.push(now);
+    h.hits = h.hits.filter(t => now - t < HOT_WINDOW);
+    if (h.hits.length >= HOT_HITS) h.on = true;
+    else if (!h.hits.length || now - h.hits[h.hits.length - 1] > HOT_CALM) h.on = false;
+  } else hot = {};
+  if (Object.values(drag).some(Boolean) || inDrag) return;   // never move the page under a finger that's on a fader
+  const used = playingInputs();
+  const show = Object.keys(used).map(Number).filter(id => hot[id] && hot[id].on && !(now < hotSnooze[id]));
+  if (show.length) hotGoodUntil = 0;
+  else if (hotShown.some(id => used[id] && hot[id] && !hot[id].on)) hotGoodUntil = now + HOT_GOOD;   // it was turned down
+  hotShown = show;
+  drawHot(show, used, now < hotGoodUntil);
+}
+function drawHot(ids, used, good) {
+  const on = view() !== 'settings' && (ids.length > 0 || good), el = $('#hot');
+  document.body.classList.toggle('hot', on);
+  el.classList.toggle('show', on);
+  if (!on) return;   // keep the words while it slides away
+  el.classList.toggle('good', !ids.length);
+  $('#hotSteps').hidden = !ids.length;
+  const put = (s, t) => { if ($(s).textContent !== t) $(s).textContent = t; };   // rewriting would make screen readers repeat it
+  if (!ids.length) return put('#hotTitle', "That's better. If it's too quiet now, turn UP the faders here.");
+  const names = ids.map(inName), dj = ids.length === 1 && /\b(dj|decks?|mixer)\b/i.test(names[0]);
+  const zs = [...new Set(ids.flatMap(id => used[id]))].filter(visible);
+  const known = ids.every(id => used[id].length);   // false if one is only heard through a mix
+  put('#hotTitle', `${listNames(names)} ${ids.length > 1 ? 'are' : 'is'} coming in too loud`);
+  put('#hotDown', dj ? 'Turn DOWN the DJ mixer' : `Turn DOWN ${listNames(names)} at the source`);
+  put('#hotUp', 'Then turn UP ' + (zs.length && zs.length < 3 && known ? `the ${listNames(zs.map(zname))} fader${zs.length > 1 ? 's' : ''}` : 'the faders here'));
+}
+setInterval(hotTick, 250);
+$('#hotX').onclick = () => {
+  const until = performance.now() + HOT_SNOOZE;
+  hotShown.forEach(id => { hotSnooze[id] = until; });
+  hotShown = []; hotGoodUntil = 0;
+  hotTick();
+};
+$('#hotLvl').innerHTML = HOT_OPTS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+
 /* ---------- power ---------- */
 function updatePower() {
   const st = ready ? regs['SYSTEM.STATUS.STATE'] : null;
@@ -1397,12 +1508,13 @@ function renderSettings() {
   $('#ip').value = cfg.ampIp || '';
   $('#ip').placeholder = d[0] ? 'Automatic: ' + d[0].ip : 'e.g. 192.168.1.50';
   $('#ttl').value = U().title || '';
+  $('#hotLvl').value = hotSetting();
   $('#scan').hidden = !api; $('#apiNote').hidden = api;
   $('#demo').checked = demoMode;
   $('#ip').disabled = $('#scan').disabled = demoMode;
   $('#host').value = cfg.host || '';
   $('#hostSec').hidden = !api || demoMode || !cfg.host;
-  renderFound(); renderSettingsAmp(); renderWifi(); renderEth();
+  renderFound(); renderSettingsAmp(); renderWifi(); renderEth(); renderFw();
   loadedForm = formState(); markDirty();
 }
 function renderWifi() {
@@ -1467,6 +1579,72 @@ holdable($('#ethApply'), async () => {
 holdable($('#wifiForget'), async () => {
   try { await fetch('api/wifi/forget', post()); } catch (_) {}
   toast(`Restarting as Wi‑Fi hotspot ${(cfg.wifi && cfg.wifi.ap) || 'ZoneControl'}. Join it from a phone to choose the new network.`);
+});
+/* Firmware update: the file is checked here, sent to the controller (which checks it again and
+   writes it to its spare partition), then the page waits for the restart and reloads. */
+let fw = null, fwBusy = false;   // the chosen file: {data, ver}
+function renderFw() {
+  const o = cfg.ota;
+  $('#fwSec').hidden = !api || demoMode || !o;
+  if (!o || fwBusy) return;
+  $('#fwInfo').textContent = `The controller is running v${cfg.fw}.` + (!o.max ? " It can't update over the network: choose a partition scheme with OTA in Arduino IDE and upload once by USB."
+    : fw ? (fw.ver === cfg.fw ? ` The file is the same version.` : ` The file is v${fw.ver}.`) : '');
+  $('#fwPick').hidden = !o.max;
+  $('#fwGo').hidden = !fw; $('#fwKey').hidden = !fw || !o.key;
+  if (fw) $('#fwGo').textContent = `Hold to install v${fw.ver}`;
+  $('#fwBar').hidden = true;
+}
+function checkFw(buf) {   // returns {ver}, or throws a message for the user
+  const b = new Uint8Array(buf), o = cfg.ota;
+  if (b.length < 100000 || b[0] !== 0xE9 || new DataView(buf).getUint32(32, true) !== 0xABCD5432)
+    throw new Error("That isn't a firmware file. Choose the one ending .ino.bin (not merged, bootloader or partitions).");
+  const tag = new TextDecoder('latin1').decode(b).match(/PZC-FW\[([\w.-]+)\|(\w+)\]/);
+  if (!tag) throw new Error("That file isn't Zone Control firmware (1.9 or later).");
+  if (tag[2] !== o.board || (b[12] | b[13] << 8) !== o.chip) throw new Error('That firmware was built for a different board.');
+  if (b.length > o.max) throw new Error("That firmware is too big for this board's partition scheme.");
+  return {data: buf, ver: tag[1]};
+}
+$('#fwPick').onclick = () => $('#fwFile').click();
+$('#fwFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { fw = checkFw(await f.arrayBuffer()); } catch (err) { fw = null; toast(err.message, true); }
+  e.target.value = '';   // so the same file can be picked again after rebuilding it
+  renderFw();
+};
+const sendFw = (data, key, onProgress) => new Promise((resolve, reject) => {   // XHR, because fetch can't report upload progress
+  const x = new XMLHttpRequest();
+  x.open('POST', 'api/update');
+  x.setRequestHeader('X-PZC', '1');
+  if (key) x.setRequestHeader('X-PZC-Key', key);
+  x.setRequestHeader('Content-Type', 'application/octet-stream');
+  x.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total * 100); };
+  x.onload = () => x.status === 200 ? resolve() : reject(new Error(x.responseText || "The controller didn't accept the update."));
+  x.onerror = () => reject(new Error('The upload was interrupted. The controller is still on its old firmware; try again.'));
+  x.send(data);
+});
+holdable($('#fwGo'), async () => {
+  if (!fw || fwBusy) return;
+  const want = fw.ver, boot = cfg.boot, say = t => { $('#fwInfo').textContent = t; };
+  fwBusy = true;
+  $('#fwPick').hidden = $('#fwGo').hidden = $('#fwKey').hidden = true;
+  $('#fwBar').hidden = false; $('#fwBar').value = 0;
+  say(`Sending v${want}… keep this page open.`);
+  try {
+    await sendFw(fw.data, $('#fwKey').value, p => { $('#fwBar').value = p; if (p >= 100) say('Checking the firmware…'); });
+  } catch (e) { fwBusy = false; renderFw(); return toast(e.message, true); }
+  say('Installed. The controller is restarting…');
+  $('#fwBar').removeAttribute('value');   // indeterminate
+  for (let i = 0; i < 60; i++) {
+    await sleep(2000);
+    let c; const ac = new AbortController(), t = setTimeout(() => ac.abort(), 3000);
+    try { c = await (await fetch('api/config', {cache: 'no-store', signal: ac.signal})).json(); } catch (_) { continue; } finally { clearTimeout(t); }
+    if (c.boot === boot) continue;   // hasn't restarted yet
+    if (c.fw === want) { say(`Updated to v${want}. Reloading…`); await sleep(1200); location.reload(); return; }
+    fwBusy = false; fw = null; cfg.fw = c.fw; cfg.boot = c.boot; renderFw();
+    return toast(`v${want} didn't start properly, so the controller went back to v${c.fw}.`, true);
+  }
+  fwBusy = false; renderFw();
+  toast("The controller hasn't come back yet. Wait a few minutes (it goes back to the old firmware if the new one can't get online), then reload this page.", true);
 });
 $('#demo').onchange = e => {
   setDemo(e.target.checked);
@@ -1545,7 +1723,7 @@ $('#save').onclick = async () => {
   const hostChanged = api && !demoMode && !!cfg.host && newHost !== cfg.host;
   if (hostChanged && !hostOk(newHost)) return toast('Web address: use letters, digits and hyphens (up to 63), not starting or ending with a hyphen.', true);
   cfg.ampIp = $('#ip').value.trim();
-  const u = U(); u.title = $('#ttl').value.trim();
+  const u = U(); u.title = $('#ttl').value.trim(); u.hot = $('#hotLvl').value;
   const ampCmds = [];
   $$('#zoneRows tr[data-z]').forEach(tr => {
     const z = tr.dataset.z, c = Z(z);
