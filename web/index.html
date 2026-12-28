@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <title>Zone Control</title>
 <style>
-:root{--bg:#111315;--card:#1b1e21;--card2:#23272b;--line:#2c3137;--text:#e9ecef;--muted:#8a939b;--faint:#4d555d;--accent:#4fb3ff;--accent2:#2b7fc0;--master:#a99bff;--danger:#ff5a5a;--ok:#3ccf7a;--warn:#f0b43c;--th:30px}
+:root{--bg:#111315;--card:#1b1e21;--card2:#23272b;--line:#2c3137;--text:#e9ecef;--muted:#8a939b;--accent:#4fb3ff;--accent2:#2b7fc0;--master:#a99bff;--danger:#ff5a5a;--ok:#3ccf7a;--warn:#f0b43c;--th:30px}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
@@ -514,13 +514,14 @@ const UNREACHABLE = "Can't reach the amplifier. It may be asleep in an Eco power
 let api = true;   // false when the page is opened without the ESP32 (e.g. as a file on a laptop)
 let cfg = {ampIp: '', ui: {}, devices: [], scanning: false};
 let ws = null, wsOpen = false, ready = false, gen = 0, retryTimer = null, ampIp = '', failCount = 0;
+let noAmpWait = 10;   // seconds between searches while no amplifier is known: 10, 30, then every 60
 let regs = {}, zones = [], outs = [], inactive = {};
 let queue = [], inflight = [];
 let peaks = {}, hot = {}, hotShown = [], hotGoodUntil = 0;   // input-too-loud warning
 let meters = {}, disp = {}, clipAt = {}, dynOn = false, meterRAF = 0, lastT = 0;
 const drag = {}, lastLocal = {}, pend = {}, tmr = {};
 let inId = 0, inDrag = false, inPend = null, inTmr = null, inLast = 0;
-// master fader: m = 0..1, mm = master mute, base = each zone's own level (dB), pm = mute state before master mute
+// master fader: m = 0..1.2, mm = master mute, base = each zone's own level (dB), pm = mute state before master mute
 let master = {m: 1, mm: false, base: {}, pm: {}}, customOk = true, lastCustom = null, masterTimer = null, saveTimer = null;
 
 /* ---------- demo mode: a simulated 8-zone amplifier that runs inside the page ----------
@@ -538,7 +539,6 @@ function setDemo(on) {
   demoMode = on;
   try { localStorage.setItem('pzdemo', on ? '1' : '0'); } catch (_) {}
   if (location.search) history.replaceState(null, '', location.pathname + location.hash);
-  regs = {}; zones = []; outs = []; inactive = {}; cached = false; failCount = 0;
 }
 function makeDemoRegs() {
   const R = {
@@ -646,35 +646,40 @@ const inHidden = id => { const v = U().inputs && U().inputs[id] && U().inputs[id
 const post = body => ({method: 'POST', headers: {'X-PZC': '1'}, body});
 
 async function loadCfg() {
-  try {
-    const r = await fetch('api/config', {cache: 'no-store'});
-    if (!r.ok) throw 0;
-    cfg = Object.assign(cfg, await r.json()); api = true;
-    // ui arrives as a string (older controller firmware sent an object); a damaged value must not lock out settings
-    if (typeof cfg.ui === 'string') try { cfg.ui = JSON.parse(cfg.ui); } catch (_) { cfg.ui = {}; }
-  } catch (e) {
-    api = false;
-    try { const s = JSON.parse(localStorage.getItem('pzcfg')); if (s) cfg = Object.assign(cfg, s); } catch (_) {}
+  const r = await fetch('api/config', {cache: 'no-store'});
+  if (!r.ok) throw new Error('No settings from the controller');
+  Object.assign(cfg, await r.json());
+  // ui arrives as a string; a damaged value must not lock out settings
+  try { cfg.ui = JSON.parse(cfg.ui); } catch (_) { cfg.ui = {}; }
+}
+async function firstLoadCfg() {
+  for (let i = 0; i < 5; i++) {   // one missed reply must not make the page think there's no controller
+    try { return await loadCfg(); } catch (_) {}
+    if (location.protocol === 'file:') break;
+    await sleep(1000);
   }
+  api = false;
+  try { Object.assign(cfg, JSON.parse(localStorage.getItem('pzcfg'))); } catch (_) {}
 }
 async function refreshDevices() {
   if (!api) return;
-  try { const r = await fetch('api/config', {cache: 'no-store'}); const c = await r.json(); cfg.devices = c.devices || []; cfg.scanning = !!c.scanning; } catch (_) {}
+  try { const r = await fetch('api/config', {cache: 'no-store'}); const c = await r.json(); cfg.devices = c.devices; cfg.scanning = c.scanning; } catch (_) {}
 }
-async function findAmps(secs) {   // ask the ESP32 to search for amplifiers, then wait for the result
+async function findAmps(secs, force) {   // ask the ESP32 to search for amplifiers, then wait for the result
   if (!api) return;
-  try { await fetch('api/scan', post()); } catch (_) { return; }
+  // Without force, the controller may answer with a search under 20 s old instead of starting one.
+  try { await fetch('api/scan', post(force ? new URLSearchParams({force: '1'}) : undefined)); } catch (_) { return; }
   for (let i = 0; i < secs; i++) { await sleep(1000); await refreshDevices(); if (!cfg.scanning) break; }
 }
-async function saveCfg(host) {
-  if (demoMode) { try { localStorage.setItem('pzdemoui', JSON.stringify(demoUi)); } catch (_) {} return; }
+async function saveCfg(host, ip, ui) {   // stores the settings; throws if they weren't stored
+  if (demoMode) { try { localStorage.setItem('pzdemoui', JSON.stringify(ui)); } catch (_) {} return; }
   if (api) {
-    const body = new URLSearchParams({ampIp: cfg.ampIp || '', ui: JSON.stringify(U())});
-    if (cfg.host) body.set('host', host || cfg.host);   // older controller firmware has no name setting
-    const r = await fetch('api/config', post(body));
-    if (!r.ok) throw new Error('Save failed: ' + await r.text());
+    const body = new URLSearchParams({ampIp: ip, ui: JSON.stringify(ui), host: host || cfg.host});
+    let r;
+    try { r = await fetch('api/config', post(body)); } catch (_) { throw new Error("Couldn't reach the controller. Nothing was saved."); }
+    if (!r.ok) throw new Error((await r.text()) || 'The controller didn\'t store the settings.');
   } else {
-    try { localStorage.setItem('pzcfg', JSON.stringify({ampIp: cfg.ampIp, ui: U()})); } catch (_) {}
+    try { localStorage.setItem('pzcfg', JSON.stringify({ampIp: ip, ui})); } catch (_) {}
   }
 }
 
@@ -735,8 +740,23 @@ function connect() {
   const my = ++gen;
   if (ws) { ws.onclose = ws.onmessage = ws.onopen = null; try { ws.close(); } catch (_) {} }
   ws = null; wsOpen = false; ready = false; dynOn = false; dropQueue(); resetMeters();
-  ampIp = demoMode ? 'demo' : (cfg.ampIp || (cfg.devices && cfg.devices[0] && cfg.devices[0].ip) || '').trim();
-  if (!ampIp) { status('No amplifier set', 'bad'); render(); return; }
+  // A search that finds nothing keeps the last address: the amp may only be switched off.
+  const addr = demoMode ? 'demo' : cfg.ampIp || cfg.devices[0]?.ip || (ampIp === 'demo' ? '' : ampIp);
+  if (addr !== ampIp) {   // a different amp: nothing known about the last one applies
+    ampIp = addr; regs = {}; zones = []; outs = []; inactive = {}; cached = false; failCount = 0;
+    clearTimeout(saveTimer); parseCustom('');
+  }
+  if (!ampIp) {
+    status('No amplifier set', 'bad'); render();
+    if (api) {
+      const wait = noAmpWait;
+      noAmpWait = Math.min(noAmpWait * 3, 60);
+      // a hidden page (screen off) doesn't search; it starts again when it's shown
+      retryTimer = setTimeout(async () => { if (!document.hidden) await findAmps(6); if (my === gen) connect(); }, wait * 1000);
+    }
+    return;
+  }
+  noAmpWait = 10;
   if (!zones.length) loadSnapshot(); else cached = true;   // keep showing what we last knew
   status(failCount > 1 ? "Can't reach amp, retrying…" : demoMode ? 'Starting demo…' : 'Connecting to ' + ampIp + '…', failCount > 1 ? 'bad' : '');
   render();
@@ -744,10 +764,12 @@ function connect() {
   try { s = demoMode ? new DemoSocket() : new WebSocket('ws://' + ampIp + '/ws'); } catch (e) { status('Invalid address', 'bad'); return; }
   ws = s;
   let opened = false;
-  s.onopen = () => { if (my !== gen) return; opened = true; failCount = 0; wsOpen = true; status('Loading…'); load(my); };
+  retryTimer = setTimeout(() => s.close(), 10000);   // a switched-off amp can leave the browser waiting for minutes
+  s.onopen = () => { if (my !== gen) return; clearTimeout(retryTimer); opened = true; failCount = 0; wsOpen = true; status('Loading…'); load(my); };
   s.onmessage = ev => { if (my !== gen) return; String(ev.data).split('\n').forEach(l => { l = l.replace(/\r$/, ''); if (l) handleLine(l); }); };
   s.onclose = () => {
     if (my !== gen) return;
+    clearTimeout(retryTimer);
     if (!opened) failCount++;
     // Automatic address and the amp keeps failing: it may have a new IP, so search again now and then.
     if (!opened && !demoMode && !cfg.ampIp && failCount % 10 === 3) findAmps(6);
@@ -755,7 +777,6 @@ function connect() {
     status(failCount > 1 ? "Can't reach amp, retrying…" : 'Disconnected, retrying…', 'bad'); render();
     retryTimer = setTimeout(connect, 3000);
   };
-  s.onerror = () => {};
 }
 
 function handleLine(l) {
@@ -785,12 +806,11 @@ function handleLine(l) {
 async function load(my) {
   if (!cached) regs = {};
   inactive = {};
-  const t0 = performance.now();
   const first = await Promise.all(['SYSTEM.DEVICE.MODEL_NAME', 'SYSTEM.DEVICE.FIRMWARE', 'SYSTEM.DEVICE.SERIAL', 'SYSTEM.STATUS.STATE',
     'SETUP.POWER.POWER_ON', 'SETUP.POWER.STANDBY_TIME', 'SETUP.POWER.MUTE_TIME', 'SETUP.SYSTEM.CUSTOM1',
     'ZONE.COUNT', 'OUT.COUNT', 'IN-*.NAME', 'IN-*.STEREO', 'MIX-*.NAME'].map(r => g('GET ' + r)));
   if (my !== gen) return;
-  if (first[8]) { status('Amp error: ' + first[8].message, 'bad'); return; }
+  if (first[8]) { status('Amp error: ' + first[8].message, 'bad'); retryTimer = setTimeout(connect, 3000); return; }
   zones = LETTERS.slice(0, Math.min(parseInt(regs['ZONE.COUNT'], 10) || 0, LETTERS.length)).split('');
   outs = Array.from({length: Math.min(parseInt(regs['OUT.COUNT'], 10) || 0, 16)}, (_, i) => i + 1);
   const ins = inputIds();
@@ -815,7 +835,6 @@ async function load(my) {
   await g('SUBSCRIBE REG');
   if (my !== gen) return;
   ready = true;
-  window.loadMs = Math.round(performance.now() - t0);
   status('Connected · ' + (regs['SYSTEM.DEVICE.MODEL_NAME'] || ampIp), 'ok');
   setDyn(!document.hidden);
   render();
@@ -972,7 +991,7 @@ function saveMaster() {
   saveTimer = setTimeout(() => {
     const s = customString();
     lastCustom = s; regs['SETUP.SYSTEM.CUSTOM1'] = s;
-    cmd(`SET SETUP.SYSTEM.CUSTOM1 "${s}"`, 'custom').catch(e => fail(e));
+    cmd(`SET SETUP.SYSTEM.CUSTOM1 "${s}"`, 'custom').catch(fail);
   }, 600);
 }
 /* Each zone fader shows the zone's own level (its "base") and never moves with the
@@ -1036,7 +1055,7 @@ function updateMaster() {
 }
 
 /* ---------- hold-to-activate ---------- */
-function holdable(el, onDone, ms = HOLD_MS) {
+function holdable(el, onDone) {
   let t = null, sx = 0, sy = 0;
   const start = e => {
     if (el.disabled) return;
@@ -1048,7 +1067,7 @@ function holdable(el, onDone, ms = HOLD_MS) {
       t = null; el.classList.remove('pressing'); el.classList.add('done');
       setTimeout(() => el.classList.remove('done'), 300);
       onDone();
-    }, ms);
+    }, HOLD_MS);
   };
   const cancel = () => { if (t) { clearTimeout(t); t = null; } el.classList.remove('pressing'); };
   el.addEventListener('pointerdown', start);
@@ -1070,7 +1089,8 @@ let renderTimer = null;
 function scheduleRender() {
   clearTimeout(renderTimer);
   renderTimer = setTimeout(() => {
-    if (Object.values(drag).some(Boolean) || inDrag) return scheduleRender();
+    // not under a finger: a rebuilt button would never see its release
+    if (Object.values(drag).some(Boolean) || inDrag || $('.hold.pressing')) return scheduleRender();
     const v = view();
     if (v === 'main') renderMain(); else if (v === 'input') renderInput();
   }, 60);
@@ -1186,7 +1206,7 @@ function updateZone(z) {
   if (mb) { mb.classList.toggle('on', muted); mb.textContent = muted ? 'Unmute' : 'Mute'; }
   const s = $('.src', el), v = regs[`ZONE-${z}.PRIMARY_SRC`];
   $('.srclbl', el).textContent = v != null ? srcName(v) : '–';
-  if (s && v != null && document.activeElement !== s) {
+  if (v != null && document.activeElement !== s) {
     if ([...s.options].some(o => o.value === v)) s.value = v; else scheduleRender();
   }
 }
@@ -1207,10 +1227,10 @@ function bindFader(f, onPos, onStart, onEnd) {
     id = e.pointerId; f.setPointerCapture(id); f.classList.add('active');
     grabOff = e.clientY - (t.top + t.height / 2);
     moved = false;
-    onStart && onStart();
+    onStart();
   });
   f.addEventListener('pointermove', e => { if (e.pointerId === id) { moved = true; move(e); } });
-  const end = e => { if (e.pointerId !== id) return; id = null; f.classList.remove('active'); onEnd && onEnd(moved); };
+  const end = e => { if (e.pointerId !== id) return; id = null; f.classList.remove('active'); onEnd(moved); };
   f.addEventListener('pointerup', end); f.addEventListener('pointercancel', end);
 }
 let masterTapAt = 0;
@@ -1273,8 +1293,8 @@ function flush(z) {
 /* A register changed on the amp (this page, another screen, a wall controller or the web UI). */
 function onReg(k) {
   const v = view();
+  if (k === 'SYSTEM.STATUS.STATE') return updatePower();   // polled every few seconds, so it mustn't rewrite the snapshot
   saveSnapshot();
-  if (k === 'SYSTEM.STATUS.STATE') return updatePower();
   if (k === 'SETUP.SYSTEM.CUSTOM1') {   // another screen moved the master
     if (regs[k] !== lastCustom && !drag.M) { lastCustom = regs[k]; customOk = parseCustom(regs[k]); reconcileBases(); updateMaster(); }
     return;
@@ -1308,7 +1328,7 @@ function fail(e, refresh) {
    The cure is to turn it down at the source and the zones up, so the banner says exactly that.
    Only inputs that are playing in a zone count, and one stray peak isn't enough. */
 const HOT_OPTS = [['0', 'Above 0 dB (red)'], ['-3', 'Above −3 dB'], ['-6', 'Above −6 dB'], ['off', 'Never']];
-const HOT_HITS = 4, HOT_WINDOW = 6000, HOT_CALM = 8000, HOT_GOOD = 12000, HOT_SNOOZE = 300000;   // hits = quarter-seconds over the limit
+const HOT_HITS = 4, HOT_WINDOW = 6000, HOT_GOOD = 12000, HOT_SNOOZE = 300000;   // hits = quarter-seconds over the limit
 const hotSnooze = {};
 const hotSetting = () => HOT_OPTS.some(([v]) => v === String(U().hot)) ? String(U().hot) : '0';
 const listNames = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
@@ -1333,7 +1353,7 @@ function hotTick() {
     if (over) h.hits.push(now);
     h.hits = h.hits.filter(t => now - t < HOT_WINDOW);
     if (h.hits.length >= HOT_HITS) h.on = true;
-    else if (!h.hits.length || now - h.hits[h.hits.length - 1] > HOT_CALM) h.on = false;
+    else if (!h.hits.length) h.on = false;
   } else hot = {};
   if (Object.values(drag).some(Boolean) || inDrag) return;   // never move the page under a finger that's on a fader
   const used = playingInputs();
@@ -1384,7 +1404,7 @@ $('#wake').onclick = () => {
   const b = $('#wake'); b.disabled = true; b.textContent = 'Waking…';
   cmd('POWER_ON')
     .then(() => cmd('GET SYSTEM.STATUS.STATE'))   // the new state also arrives by subscription; this makes sure
-    .catch(e => fail(e))
+    .catch(fail)
     .finally(() => { b.disabled = false; b.textContent = 'Wake up'; updatePower(); });
 };
 
@@ -1498,13 +1518,19 @@ function opts(list, cur) {
 const formState = () => JSON.stringify($$('#settingsView input:not(#demo):not(.netin), #settingsView select')
   .map(e => e.type === 'checkbox' ? e.checked : e.value));
 let loadedForm = '';   // '' = not showing the settings page
+/* Each field's value when the form was last filled in. Save writes only the fields that differ,
+   on top of what's stored now, so changes saved on other screens meanwhile are kept. */
+let orig = new WeakMap();
+const fieldVal = el => el.type === 'checkbox' ? el.checked : el.value;
+const changed = el => !!el && orig.has(el) && fieldVal(el) !== orig.get(el);
+function recordOrig() { orig = new WeakMap(); $$('#settingsView input, #settingsView select').forEach(el => orig.set(el, fieldVal(el))); }
 function markDirty() { $('#save').disabled = formState() === loadedForm; }
 $('#settingsView').addEventListener('input', markDirty);
 $('#settingsView').addEventListener('change', markDirty);
 
 function renderSettings() {
   if (loadedForm && formState() !== loadedForm) { renderFound(); return; }   // keep the edits on screen
-  const d = cfg.devices || [];
+  const d = cfg.devices;
   $('#ip').value = cfg.ampIp || '';
   $('#ip').placeholder = d[0] ? 'Automatic: ' + d[0].ip : 'e.g. 192.168.1.50';
   $('#ttl').value = U().title || '';
@@ -1513,16 +1539,16 @@ function renderSettings() {
   $('#demo').checked = demoMode;
   $('#ip').disabled = $('#scan').disabled = demoMode;
   $('#host').value = cfg.host || '';
-  $('#hostSec').hidden = !api || demoMode || !cfg.host;
+  $('#hostSec').hidden = !api || demoMode;
   renderFound(); renderSettingsAmp(); renderWifi(); renderEth(); renderFw();
-  loadedForm = formState(); markDirty();
+  loadedForm = formState(); recordOrig(); markDirty();
 }
 function renderWifi() {
   const w = cfg.wifi;
-  $('#wifiSec').hidden = !api || !w;
+  $('#wifiSec').hidden = !api || demoMode || !w;
   if (!w) return;
   const sig = w.rssi > -60 ? 'strong' : w.rssi > -70 ? 'good' : w.rssi > -80 ? 'weak' : 'very weak';
-  $('#wifiInfo').textContent = w.ssid ? `Connected to ${w.ssid} (${sig} signal) · ${w.ip} · http://${cfg.host || w.host}.local` : 'Not connected.';
+  $('#wifiInfo').textContent = w.ssid ? `Connected to ${w.ssid} (${sig} signal) · ${w.ip} · http://${cfg.host}.local` : 'Not connected.';
   $('#apName').textContent = w.ap || 'ZoneControl';
 }
 /* Ethernet boards (PoE-P4): network status, and DHCP or a fixed IP. Kept out of the Save
@@ -1552,19 +1578,11 @@ function renderEthMode() {
   $('#ethFields').hidden = ethMode !== 'static';
 }
 $$('#ethMode button').forEach(b => b.onclick = () => { ethMode = b.dataset.m; renderEthMode(); });
-const ipOk = v => /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(v) && v.split('.').every(n => +n <= 255);
 holdable($('#ethApply'), async () => {
   const v = id => $(id).value.trim();
   const f = {mode: ethMode, ip: v('#ethIp'), mask: v('#ethMask'), gw: v('#ethGw'), dns: v('#ethDns')};
-  if (ethMode === 'static') {
-    if (!ipOk(f.ip)) return toast('Check the IP address.', true);
-    if (!ipOk(f.mask)) return toast('Check the subnet mask (for example 255.255.255.0).', true);
-    if (!ipOk(f.gw)) return toast("Check the gateway (usually the router's address).", true);
-    if (f.dns && !ipOk(f.dns)) return toast('Check the DNS server address, or leave it blank.', true);
-  }
-  const body = new URLSearchParams(f);
-  let r;
-  try { r = await fetch('api/net', post(body)); } catch (_) { return toast("Couldn't reach the controller.", true); }
+  let r;   // the controller checks the addresses and says what's wrong
+  try { r = await fetch('api/net', post(new URLSearchParams(f))); } catch (_) { return toast("Couldn't reach the controller.", true); }
   if (!r.ok) return toast((await r.text()) || "The controller didn't accept those settings.", true);
   // After the restart: a fixed IP is known; with DHCP the .local name is the way back.
   const url = ethMode === 'static' ? `http://${f.ip}/` : hostUrl(cfg.host);
@@ -1679,7 +1697,7 @@ function renderSettingsAmp() {
 function renderFound() {
   const f = $('#found');
   if (!api) { f.innerHTML = ''; return; }
-  const d = cfg.devices || [];
+  const d = cfg.devices;
   f.innerHTML = cfg.scanning ? '<span class="muted">Searching…</span>'
     : d.length ? d.map(x => `<button class="dev" type="button" data-ip="${esc(x.ip)}">${esc(x.ip)} · ${esc(x.model || 'Amplifier')}<small>${esc(x.host || '')}</small></button>`).join('')
     : '<span class="muted">No amplifiers found yet.</span>';
@@ -1687,7 +1705,7 @@ function renderFound() {
 }
 $('#scan').onclick = async () => {
   cfg.scanning = true; renderFound();
-  await findAmps(15);
+  await findAmps(15, true);
   cfg.scanning = false; renderFound();
 };
 /* Web address (mDNS name). The controller checks that no other device uses the name before it
@@ -1718,34 +1736,46 @@ async function moveTo(h) {
 }
 
 $('#save').onclick = async () => {
-  const oldIp = cfg.ampIp || '';
   const newHost = $('#host').value.trim().toLowerCase().replace(/\.local\.?$/, '');
-  const hostChanged = api && !demoMode && !!cfg.host && newHost !== cfg.host;
+  const hostChanged = api && !demoMode && changed($('#host')) && newHost !== cfg.host;
   if (hostChanged && !hostOk(newHost)) return toast('Web address: use letters, digits and hyphens (up to 63), not starting or ending with a hyphen.', true);
-  cfg.ampIp = $('#ip').value.trim();
-  const u = U(); u.title = $('#ttl').value.trim(); u.hot = $('#hotLvl').value;
+  const usedIp = cfg.ampIp || '';
+  // Start from what's stored now: another screen may have saved since this form was filled in.
+  if (api && !demoMode) {
+    try { await loadCfg(); } catch (_) { return toast("Couldn't reach the controller. Nothing was saved.", true); }
+  }
+  // The new settings are built on a copy, and only take effect once they're stored.
+  const u = JSON.parse(JSON.stringify(U()));
+  const zc = z => ((u.zones = u.zones || {})[z] = u.zones[z] || {});
+  const ic = id => ((u.inputs = u.inputs || {})[id] = u.inputs[id] || {});
+  const ip = changed($('#ip')) ? $('#ip').value.trim() : (cfg.ampIp || '');
+  if (changed($('#ttl'))) u.title = $('#ttl').value.trim();
+  if (changed($('#hotLvl'))) u.hot = $('#hotLvl').value;
   const ampCmds = [];
   $$('#zoneRows tr[data-z]').forEach(tr => {
-    const z = tr.dataset.z, c = Z(z);
-    const show = $('.zs', tr); if (show) c.hide = !show.checked;
+    const z = tr.dataset.z;
+    const show = $('.zs', tr); if (changed(show)) zc(z).hide = !show.checked;
     const capEl = $('.zc', tr);
-    if (capEl) { const v = capEl.value.trim(); if (v === '' || !isFinite(parseFloat(v))) delete c.cap; else c.cap = clamp(parseFloat(v), -80, 0); }
+    if (changed(capEl)) { const v = capEl.value.trim(), c = zc(z); if (v === '' || !isFinite(parseFloat(v))) delete c.cap; else c.cap = clamp(parseFloat(v), -80, 0); }
     const nEl = $('.zn', tr), n = nEl.value.replace(/"/g, '').trim().slice(0, 32);
-    if (!nEl.disabled && n && n !== regs[`ZONE-${z}.NAME`]) { ampCmds.push(`SET ZONE-${z}.NAME "${n}"`); regs[`ZONE-${z}.NAME`] = n; }
+    if (changed(nEl) && !nEl.disabled && n && n !== regs[`ZONE-${z}.NAME`]) ampCmds.push([`ZONE-${z}.NAME`, `"${n}"`, n]);
   });
-  $$('#inRows tr[data-i]').forEach(tr => { I(tr.dataset.i).hide = !$('.is', tr).checked; });
+  $$('#inRows tr[data-i]').forEach(tr => { const el = $('.is', tr); if (changed(el)) ic(tr.dataset.i).hide = !el.checked; });
   if (ready) {
-    [['#pMode', 'SETUP.POWER.POWER_ON'], ['#pStandby', 'SETUP.POWER.STANDBY_TIME'], ['#pMute', 'SETUP.POWER.MUTE_TIME']].forEach(([s, r]) => {
-      const v = $(s).value;
-      if (v !== '' && v !== regs[r]) { ampCmds.push(`SET ${r} ${v}`); regs[r] = v; }
+    [['#pMode', 'SETUP.POWER.POWER_ON'], ['#pStandby', 'SETUP.POWER.STANDBY_TIME'], ['#pMute', 'SETUP.POWER.MUTE_TIME']].forEach(([sel, r]) => {
+      const v = $(sel).value;
+      if (changed($(sel)) && v !== '' && v !== regs[r]) ampCmds.push([r, v, v]);
     });
   }
-  try { await saveCfg(hostChanged && newHost); } catch (e) { return toast(e.message, true); }
-  // shown as saved straight away (regs updated above); the amp's answer, or a failure, corrects them
-  ampCmds.forEach(c => { const get = 'GET ' + c.split(' ')[1]; cmd(c).then(() => cmd(get).catch(() => {}), e => fail(e, get)); });
+  // Nothing has changed yet if this fails, and the form keeps the edits so Save can be tried again.
+  try { await saveCfg(hostChanged && newHost, ip, u); } catch (e) { return toast(e.message, true); }
+  cfg.ampIp = ip;
+  if (demoMode) demoUi = u; else cfg.ui = u;
+  // shown as saved straight away; the amp's answer, or a failure, corrects them
+  ampCmds.forEach(([r, arg, v]) => { regs[r] = v; cmd(`SET ${r} ${arg}`).then(() => cmd('GET ' + r).catch(() => {}), e => fail(e, 'GET ' + r)); });
   toast('Settings saved');
   loadedForm = '';   // stay on Settings: re-render from what was saved, so Save greys out and Back needs no question
-  if (cfg.ampIp !== oldIp || !wsOpen) connect(); else render();
+  if (cfg.ampIp !== usedIp || !wsOpen) connect(); else render();
   if (hostChanged) moveTo(newHost);
 };
 // Back with unsaved changes asks first (Save is lit only when something changed).
@@ -1771,16 +1801,16 @@ $('#rotateSkip').onclick = () => {
 try { if (sessionStorage.getItem('portraitOk')) document.body.classList.add('portrait-ok'); } catch (_) {}
 /* ---------- scroll wheel ---------- */
 const WHEEL_GAIN = 1.5;   // content moves this much faster than the finger
+const overflows = () => $('#main').scrollWidth > $('#main').clientWidth + 2;
 function updateWheel() {
   const m = $('#main'), w = $('#wheel');
-  w.hidden = !(view() === 'main' && m.scrollWidth > m.clientWidth + 2);
+  w.hidden = !(view() === 'main' && overflows());
   w.style.setProperty('--kx', (-m.scrollLeft / WHEEL_GAIN).toFixed(1) + 'px');
 }
 (() => {
   const w = $('#wheel'), m = $('#main');
   let raf = 0;
   const cards = () => $$('#zones .zone');
-  const overflows = () => m.scrollWidth > m.clientWidth + 2;
   const firstCard = () => {   // index of the card nearest the left edge
     const left = m.getBoundingClientRect().left + 16; let best = 0, bd = 1e9;
     cards().forEach((c, i) => { const d = Math.abs(c.getBoundingClientRect().left - left); if (d < bd) { bd = d; best = i; } });
@@ -1794,28 +1824,24 @@ function updateWheel() {
   };
 
   // Drag-to-scroll with momentum for the fader area itself (content follows the finger).
-  function dragScroller(gain) {
-    let lastX = 0, lastT = 0, vel = 0;
-    return {
-      start(x) { cancelAnimationFrame(raf); raf = 0; lastX = x; lastT = performance.now(); vel = 0; },
-      move(x) {
-        const now = performance.now(), dx = x - lastX, dt = Math.max(1, now - lastT);
-        m.scrollLeft -= dx * gain;
-        vel = 0.75 * (dx / dt) + 0.25 * vel;
-        lastX = x; lastT = now;
-      },
-      end() {   // keep moving after release, slowing down, then settle on a card
-        let v = performance.now() - lastT > 80 ? 0 : vel * 16;
-        const step = () => {
-          const before = m.scrollLeft;
-          m.scrollLeft -= v * gain; v *= 0.93;
-          if (Math.abs(v) < 0.5 || m.scrollLeft === before) { raf = 0; snap(); return; }
-          raf = requestAnimationFrame(step);
-        };
-        raf = requestAnimationFrame(step);
-      }
+  let lastX = 0, lastT = 0, vel = 0;
+  const dragStart = x => { cancelAnimationFrame(raf); lastX = x; lastT = performance.now(); vel = 0; };
+  const dragMove = x => {
+    const now = performance.now(), dx = x - lastX, dt = Math.max(1, now - lastT);
+    m.scrollLeft -= dx;
+    vel = 0.75 * (dx / dt) + 0.25 * vel;
+    lastX = x; lastT = now;
+  };
+  const dragEnd = () => {   // keep moving after release, slowing down, then settle on a card
+    let v = performance.now() - lastT > 80 ? 0 : vel * 16;
+    const step = () => {
+      const before = m.scrollLeft;
+      m.scrollLeft -= v; v *= 0.93;
+      if (Math.abs(v) < 0.5 || m.scrollLeft === before) return snap();
+      raf = requestAnimationFrame(step);
     };
-  }
+    raf = requestAnimationFrame(step);
+  };
 
   // The wheel turns in notches: each notch moves exactly one fader. A notch is one
   // fader's width of knurl (content moves WHEEL_GAIN times faster), so the knurl stays under the finger.
@@ -1828,7 +1854,7 @@ function updateWheel() {
   w.addEventListener('pointerdown', e => {
     if (wid !== null) return;
     wid = e.pointerId; w.setPointerCapture(wid); w.classList.add('active');
-    cancelAnimationFrame(raf); raf = 0;
+    cancelAnimationFrame(raf);
     wstops = stops(); if (!wstops.length) return;
     notch = Math.max(24, ((wstops[1] ?? wstops[0] + 100) - wstops[0]) / WHEEL_GAIN);
     wx0 = e.clientX; wi0 = wi = Math.min(firstCard(), wstops.length - 1);
@@ -1845,7 +1871,6 @@ function updateWheel() {
   w.addEventListener('wheel', e => { e.preventDefault(); m.scrollLeft += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY); }, {passive: false});
 
   // the fader area: drag sideways on a card or an empty fader rail (not knobs or buttons)
-  const ms = dragScroller(1);
   let mid = null, sx = 0, sy = 0, dragging = false;
   m.addEventListener('pointerdown', e => {
     if (mid !== null || view() !== 'main' || !overflows()) return;
@@ -1862,16 +1887,16 @@ function updateWheel() {
       try { m.setPointerCapture(mid); } catch (_) {}
       $$('.hold.pressing').forEach(b => b.dispatchEvent(new PointerEvent('pointercancel', {pointerId: mid})));
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-      ms.start(sx);
+      dragStart(sx);
     }
-    ms.move(e.clientX);
+    dragMove(e.clientX);
   });
   const mend = e => {
     if (e.pointerId !== mid) return;
     mid = null;
     if (!dragging) return;
     dragging = false;
-    ms.end();
+    dragEnd();
     // swallow the click that would otherwise follow a drag (e.g. on "Change all")
     const stop = ev => { ev.stopPropagation(); ev.preventDefault(); };
     window.addEventListener('click', stop, {capture: true, once: true});
@@ -1887,7 +1912,14 @@ $('#ver').textContent = 'v' + APP_VERSION;
 // Belt and braces for iOS: no text selection starting anywhere on the control surface.
 ['#main', '#inputs', '#wheel'].forEach(s => $(s).addEventListener('selectstart', e => e.preventDefault()));
 
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', async () => {
+  render();
+  if (view() !== 'settings' || !api || demoMode) return;
+  // Saving writes every shared setting, so start from what other screens have saved since this page loaded.
+  const ip = cfg.ampIp;
+  try { await loadCfg(); } catch (_) { return; }
+  if (cfg.ampIp === ip) render(); else connect();
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) setDyn(false);          // stop meter traffic while the screen is off
   else if (!wsOpen) connect();
@@ -1895,12 +1927,12 @@ document.addEventListener('visibilitychange', () => {
 });
 
 (async () => {
-  await loadCfg();
-  if (!demoMode && api && !cfg.ampIp && !(cfg.devices || []).length) {   // nothing known yet: give the ESP32 a moment to search
+  await firstLoadCfg();
+  if (!demoMode && api && !cfg.ampIp && !cfg.devices.length) {   // nothing known yet: give the ESP32 a moment to search
     status('Searching for amplifiers…');
     await findAmps(6);
   }
-  if (!demoMode && !cfg.ampIp && !(cfg.devices || []).length) location.hash = '#settings';
+  if (!demoMode && !cfg.ampIp && !cfg.devices.length) location.hash = '#settings';
   render();
   connect();
 })();

@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.0 (2026-12-28)
+
+Fixes and tidying; nothing new to learn. If you already run 1.9, this can be installed over the network.
+
+**Fixed: control page**
+- With the amplifier address left on automatic, a page could stop at "No amplifier set" for good if a search ran while the amplifier was switched off. It now keeps trying, and keeps searching.
+- An amplifier that doesn't answer at all is given 10 seconds before the next try, instead of however long the browser waits (often minutes).
+- If the amplifier answered with an error while the page was loading, the page stopped there. It now tries again.
+- One missed reply from the controller at start-up made the page act as if there were no controller. It now tries five times.
+- Saving settings on a screen that had been open for a while undid settings saved since on other screens, including zone names. Save now starts from what's stored at that moment and writes only what you changed on this screen.
+- With no amplifier found, each open screen asked the controller to search every 16 seconds. Screens now wait 10 s, then 30 s, then a minute between searches, and don't search while the screen is off. The controller also answers repeat requests with a search under 20 seconds old, so five screens don't mean five searches. The Search button in Settings always starts a fresh one.
+- After changing to a different amplifier, inputs from the old one could stay in the list.
+- A short tap on Mute could mute the zone if the screen refreshed during the tap.
+- The page rewrote its saved copy of the screen in the browser every 5 seconds, all day. It now does so only when something changes.
+- Demo mode no longer offers "Change Wi‑Fi network", which acted on the real controller.
+
+**Fixed: controller**
+- "Change Wi‑Fi network" and "Apply and restart" could, rarely, restart before the reply was sent.
+- If settings can't be written to flash, nothing changes: the controller keeps its stored settings (putting back an amplifier address written just before), and the page says so, keeps your edits and lets you try Save again. Only changed values are written now, which also means less flash wear.
+- Wi‑Fi networks whose name starts or ends with a space can be joined from the setup page.
+
+**Removed**
+- Unused variables, status fields and options, and code for older firmware that this page can never meet. The firmware needs version 3 or later of the esp32 board package, and now stops with a clear message if built with an older one.
+
+**Tests**
+- `tools/test_browser.mjs`: 17 browser scenarios (macOS, Windows or Linux).
+
 ## 1.9 (2026-12-28)
 
 Update the firmware and the page together. **Install this one by USB**; later versions can then be installed over the network.

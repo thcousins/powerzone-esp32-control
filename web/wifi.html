@@ -133,8 +133,9 @@ function openForm(ssid, open) {
 
 $('#form').onsubmit = async e => {
   e.preventDefault();
-  const ssid = $('#ssid').value.trim(), pass = $('#pwRow').hidden ? '' : $('#pass').value;
-  if (!ssid) return $('#ssid').focus();
+  const box = $('#ssid'), ssid = box.readOnly ? box.value : box.value.trim();   // a picked name may really start or end with a space
+  const pass = $('#pwRow').hidden ? '' : $('#pass').value;
+  if (!ssid) return box.focus();
   if (pass && (pass.length < 8 || pass.length > 64)) { result('bad', '<h3>Check the password</h3><p>Wi‑Fi passwords are 8 to 64 characters.</p>'); return; }
   $('#go').disabled = true;
   try {
@@ -190,7 +191,7 @@ function showState(s) {
     result('', `<p>Still trying to connect to <b>${esc(s.ssid)}</b>. Check the password and try again if nothing happens.</p>`);
     show('pick'); scan(false);
   } else {
-    result(s.saved ? 'bad' : '', s.saved ? `<h3>Can't reach ${esc(s.saved)}</h3><p>The controller couldn't join its saved network, so it opened this hotspot. It keeps retrying in the background, or you can choose a network below.</p>` : '');
+    result('', '');
     show('pick'); scan(false);
   }
 }
