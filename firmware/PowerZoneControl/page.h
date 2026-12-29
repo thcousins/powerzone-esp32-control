@@ -1,8 +1,8 @@
 // GENERATED FILE - do not edit. Edit VERSION and the files in web/, then run tools/build_page.py
 #pragma once
 
-#define APP_VERSION "2.0"
-#define PAGE_ETAG "bb508379086a"
+#define APP_VERSION "2.1"
+#define PAGE_ETAG "e494941aeca9"
 
 static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 <html lang="en">
@@ -18,6 +18,9 @@ static const char INDEX_HTML[] PROGMEM = R"pzpage(<!doctype html>
 <style>
 :root{--bg:#111315;--card:#1b1e21;--card2:#23272b;--line:#2c3137;--text:#e9ecef;--muted:#8a939b;--accent:#4fb3ff;--accent2:#2b7fc0;--master:#a99bff;--danger:#ff5a5a;--ok:#3ccf7a;--warn:#f0b43c;--th:30px}
 *{box-sizing:border-box}
+/* No double-tap zoom on iPad/iPhone. On every element, because Safari starts afresh at each scrolling
+   area; stricter rules below (faders, wheel, main) still win. */
+*{touch-action:manipulation}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
@@ -482,6 +485,7 @@ body.hot header{padding-top:10px}
 <div id="toast" class="toast" role="status"></div>
 
 <script>
+document.addEventListener('dblclick',e=>e.preventDefault());   // backstop for iPadOS versions that still zoom on a double tap
 /* PowerZone Connect zone control
    Talks directly to the amplifier's WebSocket API (ws://<amp>/ws) using the
    line protocol from Sonance's "Open API for Installers":
@@ -493,7 +497,7 @@ body.hot header{padding-top:10px}
    SETUP.SYSTEM.CUSTOM1 so every screen shares it. */
 'use strict';
 // Stamped from the VERSION file by tools/build_page.py; shows "dev" when the file is opened unbuilt.
-const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('2.0');
+const APP_VERSION = (v => v.startsWith('__') ? 'dev' : v)('2.1');
 const LETTERS = 'ABCDEFGH';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1956,7 +1960,7 @@ static const char WIFI_HTML[] PROGMEM = R"pzpage(<!doctype html>
 <title>Zone Control Wi‑Fi setup</title>
 <style>
 :root{--bg:#111315;--card:#1b1e21;--card2:#23272b;--line:#2c3137;--text:#e9ecef;--muted:#8a939b;--accent:#6f5fe0;--ok:#3ccf7a;--danger:#ff6b6b}
-*{box-sizing:border-box}
+*{touch-action:manipulation;box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
 button,input{font:inherit;color:inherit}

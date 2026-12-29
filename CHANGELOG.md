@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1 (2026-12-29)
+
+**Fixed**
+- Double-tapping the screen on an iPad or iPhone no longer zooms the page. Pinching behaves as before.
+
 ## 2.0 (2026-12-28)
 
 Fixes and tidying; nothing new to learn. If you already run 1.9, this can be installed over the network.
